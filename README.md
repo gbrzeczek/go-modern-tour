@@ -1,8 +1,8 @@
 # Go Modernized Tour
 
 An interactive Go tutorial in the spirit of *A Tour of Go*, with a real editor:
-syntax highlighting, language-server features (diagnostics, formatting, and
-soon completion, hover, rename, auto-import), vim mode, keyboard shortcuts and
+syntax highlighting, language-server features (diagnostics, formatting,
+completion, and soon hover, rename, auto-import), vim mode, keyboard shortcuts and
 color schemes. Language intelligence runs **entirely in the browser**, as Go
 compiled to WebAssembly.
 
@@ -25,6 +25,7 @@ compiled to WebAssembly.
 | `analysis/cmd/analysis` | WASM entry point exposing `lspliteSend` / `lspliteSetTypeData` / `lspliteOnNotify` |
 | `analysis/cmd/gendata` | Generates the type data (stdlib + `x/tour` export data) loaded next to the WASM |
 | `analysis/cmd/complharness` | Completion test harness: scores lsplite's completions against gopls (`analysis/internal/complharness`) |
+| `analysis/internal/fuzzy` | gopls's fuzzy matcher (copied, BSD-3), used to filter and score completions |
 | `web/src/lsp` | Worker that hosts the WASM + postMessage transport for the LSP client |
 | `web/src/editor` | CodeMirror setup, keymaps, vim ex commands, themes |
 | `web/src/runner.ts` | Runs code on the Go Playground backend |
@@ -37,7 +38,7 @@ Requirements: Go 1.24+, Node 22+.
 ```bash
 make setup   # npm ci + build the WASM language server
 make dev     # http://localhost:5173 (rebuilds WASM first)
-make test    # go vet + go test + completion harness report + TS typecheck
+make test    # go vet + go test + completion harness (fails below lsplite's floor) + TS typecheck
 make build   # production bundle in web/dist
 ```
 
@@ -63,9 +64,17 @@ See [docs/PLAN.md](docs/PLAN.md) for the full implementation plan. In short:
 1. **Editor MVP** (done): highlighting, vim, themes, shortcuts, syntax diagnostics, gofmt, run.
 2. **Type checking** (done): stdlib + `x/tour` type data, compiler-identical errors, remove-unused-import fix.
 3. **Completion test harness** (done): generated mid-edit cases, gopls as the reference.
-4. **Completion**: scope-aware, expected-type ranking, mid-edit recovery.
+4. **Completion** (first pass done): scope-aware, expected-type ranking, mid-edit recovery; at or above gopls on the harness. Deep completion, snippets and more recovery to come.
 5. **Hover docs, auto-import, rename, signature help.**
 6. **Content pipeline** for the BSD-licensed Tour of Go lessons.
 7. **Offline and polish**: service worker, Yaegi fallback, IndexedDB progress.
 
 Contributors and coding agents: see [AGENTS.md](AGENTS.md).
+
+## Third-party code
+
+- `analysis/internal/fuzzy` is copied unchanged from
+  `golang.org/x/tools/gopls/internal/fuzzy` (gopls v0.20.0), BSD-3-Clause,
+  © The Go Authors; its license is in that directory. lsplite's completion
+  scoring (`analysis/lsplite/complete.go`) follows gopls's rules but is our
+  own code.

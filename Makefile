@@ -4,7 +4,7 @@ TYPEDATA_OUT := web/src/lsp/typedata.bin
 GOPLS_VERSION := v0.20.0
 GOPLS := $(shell go env GOPATH)/bin/gopls
 
-.PHONY: setup wasm dev build test check clean gopls baseline harness-full
+.PHONY: setup wasm dev build test check clean gopls baseline floor harness-full
 
 setup: ## install JS deps and build the WASM language server
 	cd web && npm ci
@@ -32,6 +32,9 @@ gopls: ## install the gopls release the completion baseline was recorded with
 
 baseline: gopls ## rerun gopls on the completion cases and rewrite the baseline
 	cd analysis && go run ./cmd/complharness -gopls $(GOPLS) -update
+
+floor: ## record lsplite's completion scores as the floor `make test` enforces
+	cd analysis && go run ./cmd/complharness -record-floor
 
 harness-full: wasm gopls ## completion harness with live gopls (+ the real Tour if TOUR_DIR is set)
 	cd analysis && go run ./cmd/complharness -gopls $(GOPLS) -strict

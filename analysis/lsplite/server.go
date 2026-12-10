@@ -235,8 +235,9 @@ type CompletionItem struct {
 	SortText string `json:"sortText,omitempty"`
 }
 
-// complete returns completion candidates at pos. Not implemented yet (phase
-// 4): the list is always empty. internal/complharness measures it.
+// complete returns completion candidates at pos (see Complete). Quality is
+// measured by internal/complharness.
 func (s *Server) complete(uri string, pos Position) CompletionList {
-	return CompletionList{Items: []CompletionItem{}}
+	src := s.docs[uri]
+	return CompletionList{Items: Complete(src, OffsetOf(src, pos), s.importer(), s.analyses[uri])}
 }

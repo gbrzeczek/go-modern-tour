@@ -1,0 +1,37 @@
+{
+	"all": {
+		"cases": 530,
+		"top1": 356,
+		"top5": 478
+	},
+	"call-arg": {
+		"cases": 50,
+		"top1": 26,
+		"top5": 32
+	},
+	"ident": {
+		"cases": 182,
+		"top1": 142,
+		"top5": 182
+	},
+	"linetail-ident": {
+		"cases": 182,
+		"top1": 131,
+		"top5": 180
+	},
+	"linetail-selector": {
+		"cases": 58,
+		"top1": 17,
+		"top5": 28
+	},
+	"selector-field": {
+		"cases": 12,
+		"top1": 11,
+		"top5": 12
+	},
+	"selector-pkg": {
+		"cases": 46,
+		"top1": 29,
+		"top5": 44
+	}
+}

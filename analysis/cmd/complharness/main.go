@@ -7,12 +7,14 @@
 //	go run ./cmd/complharness -gopls $(which gopls)          # also run gopls live
 //	go run ./cmd/complharness -gopls $(which gopls) -update  # rewrite the baseline
 //	go run ./cmd/complharness -gopls $(which gopls) -tour $TOUR_DIR  # + the real Tour
+//	go run ./cmd/complharness -record-floor        # raise lsplite's floor after an improvement
 //
 // Use gopls v0.20.0 (the newest release that builds with Go 1.24); the
 // baseline records its version.
 //
 // Run it from the analysis module directory. It exits non-zero if the
-// baseline is stale or lsplite crashes.
+// baseline is stale, lsplite crashes, or lsplite scores below its recorded
+// floor (testdata/lsplite-floor.json) in any kind.
 package main
 
 import (
@@ -20,6 +22,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"go-modernized-tour/analysis/internal/complharness"
@@ -36,6 +39,8 @@ func main() {
 	tourDir := flag.String("tour", os.Getenv("TOUR_DIR"), "also use every program of the real Tour under this directory (needs -gopls for gopls numbers)")
 	strict := flag.Bool("strict", false, "with -gopls: fail if live gopls ranks any case differently from the baseline")
 	verbose := flag.Bool("v", false, "list every case with the rank of the expected identifier")
+	flag.StringVar(&floorPath, "floor", "internal/complharness/testdata/lsplite-floor.json", "lsplite's recorded scores (fast corpus)")
+	flag.BoolVar(&recordFloor, "record-floor", false, "rewrite the floor from this run (fast corpus only)")
 	flag.Parse()
 	if err := run(*root, *typedataPath, *baselinePath, *goplsPath, *tourDir, *update, *strict, *verbose); err != nil {
 		fmt.Fprintln(os.Stderr, "complharness:", err)
@@ -43,12 +48,17 @@ func main() {
 	}
 }
 
+var (
+	floorPath   string
+	recordFloor bool
+)
+
 func run(root, typedataPath, baselinePath, goplsPath, tourDir string, update, strict, verbose bool) error {
 	t0 := time.Now()
 	if update && (goplsPath == "" || tourDir != "") {
 		return fmt.Errorf("-update needs -gopls and covers only the fast corpus (no -tour)")
 	}
-	archive, err := os.ReadFile(filepath.Join(root, typedataPath))
+	archive, err := os.ReadFile(under(root, typedataPath))
 	if err != nil {
 		if archive, err = gendata.Generate(root, gendata.Packages); err != nil {
 			return err
@@ -76,7 +86,7 @@ func run(root, typedataPath, baselinePath, goplsPath, tourDir string, update, st
 	results := map[string][]complharness.Result{}
 	timed := map[string]bool{"lsplite": true}
 	names := []string{"gopls", "lsplite"}
-	baseline, baseErr := complharness.LoadBaseline(filepath.Join(root, baselinePath))
+	baseline, baseErr := complharness.LoadBaseline(under(root, baselinePath))
 	if baseErr == nil {
 		baseErr = baseline.Matches(fast)
 	}
@@ -116,14 +126,15 @@ func run(root, typedataPath, baselinePath, goplsPath, tourDir string, update, st
 	}
 	if verbose {
 		for i, c := range cases {
-			fmt.Printf("%-60s %-14s gopls=%-3d lsplite=%-3d %q\n", c.ID(), c.Expected,
-				results["gopls"][i].Rank, results["lsplite"][i].Rank, results["gopls"][i].Top)
+			g, l := results["gopls"][i], results["lsplite"][i]
+			fmt.Printf("%-60s %-14s gopls=%-3d lsplite=%-3d gopls:%q lsplite:%q\n", c.ID(), c.Expected,
+				g.Rank, l.Rank, g.Top, l.Top)
 		}
 	}
 
 	if goplsPath != "" && tourDir == "" {
 		if update {
-			if err := complharness.NewBaseline(goplsVersion, results["gopls"]).Save(filepath.Join(root, baselinePath)); err != nil {
+			if err := complharness.NewBaseline(goplsVersion, results["gopls"]).Save(under(root, baselinePath)); err != nil {
 				return err
 			}
 			fmt.Println("wrote", baselinePath)
@@ -141,6 +152,25 @@ func run(root, typedataPath, baselinePath, goplsPath, tourDir string, update, st
 			}
 		}
 	}
+	if tourDir == "" {
+		path := under(root, floorPath)
+		if recordFloor {
+			if err := complharness.NewFloor(results["lsplite"]).Save(path); err != nil {
+				return err
+			}
+			fmt.Println("wrote", floorPath)
+		} else if floor, err := complharness.LoadFloor(path); err != nil {
+			return fmt.Errorf("%v (run `make floor` to record it)", err)
+		} else {
+			better, err := floor.Check(results["lsplite"][:len(fast)])
+			if err != nil {
+				return err
+			}
+			if len(better) > 0 {
+				fmt.Printf("lsplite is above its floor (run `make floor` to raise it):\n  %s\n", strings.Join(better, "\n  "))
+			}
+		}
+	}
 	fmt.Printf("took %v\n", time.Since(t0).Round(time.Millisecond))
 
 	if s := complharness.Summarize(results["lsplite"]); s.Crashes > 0 {
@@ -150,4 +180,13 @@ func run(root, typedataPath, baselinePath, goplsPath, tourDir string, update, st
 		return fmt.Errorf("gopls crashed on %d cases", s.Crashes)
 	}
 	return baseErr
+}
+
+// under resolves a path flag relative to the module root unless it is
+// absolute.
+func under(root, path string) string {
+	if filepath.IsAbs(path) {
+		return path
+	}
+	return filepath.Join(root, path)
 }

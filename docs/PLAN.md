@@ -122,7 +122,7 @@ Run through the playground, per-lesson code saved in localStorage, CI.
   fails when the baseline no longer matches the generated cases. CI also
   installs gopls and runs it live (`make harness-full`, `-strict`), failing
   if any rank differs from the baseline.
-- **Baseline (gopls v0.20.0; lsplite 0% everywhere, p50 ≈ 0.3 ms, no
+- **Baseline (gopls v0.20.0; lsplite was at 0% everywhere then, p50 ≈ 0.3 ms, no
   crashes):**
 
   | kind | fast corpus: cases | top-1 | top-5 | p50 / p95 | real Tour: cases | top-1 | top-5 | p50 / p95 |
@@ -140,11 +140,12 @@ Run through the playground, per-lesson code saved in localStorage, CI.
   identifiers, `call-arg`) are inherently ambiguous; gopls ranks package
   members alphabetically when it has no expected type (`fmt.|` puts
   `Println` 16th). So "match gopls" is the target, not 100%.
-- **Open:** no regression gate for lsplite yet (phase 4 should record its own
-  numbers and fail on drops); no keyword, snippet or deep-completion cases;
-  a Tour baseline is not recorded (it needs the x/website sources).
+- **Open:** no keyword, snippet or deep-completion cases; a Tour baseline is
+  not recorded (it needs the x/website sources). (The lsplite regression
+  gate landed in phase 4.)
 
-### Phase 4: Completion
+### Phase 4: Completion (first pass done)
+Plan:
 1. Candidates: innermost scope and parents (`Scope.Innermost`, `LookupParent`);
    selectors via `LookupFieldOrMethod` / method sets; package members for `pkg.`.
 2. Expected type from context: assignment left-hand side, call parameter,
@@ -158,10 +159,79 @@ Run through the playground, per-lesson code saved in localStorage, CI.
    (d) work out what's at the cursor, using gopls's approach as reference.
 4. Later: deep completion (`s.f.M`), snippets for function arguments,
    keyword completion.
-- **Spike first:** (a) + (c) against the harness. If that covers most cases
-  within about a week, the approach holds.
-- Estimate: 1–2 weeks for scope-aware completion, 2–3 weeks to make mid-edit
-  completion solid, then ongoing edge cases.
+
+What landed (`lsplite/complete.go`, `textDocument/completion`):
+- **Scoring follows gopls** (`internal/golang/completion`, v0.20.0) so the
+  harness compares like with like: every candidate starts at 1.0; × 10 when
+  it matches what the context expects; × .99 per scope level outward; nil ÷ 2;
+  methods × 0.9 and fields − 0.01 (fields and variables first); unexported
+  names of the user's package × 1.1; untyped constants that match × 0.75;
+  then × the fuzzy match score of the typed prefix (gopls's matcher, copied
+  to `internal/fuzzy` with its BSD license). Sorted by score, then label;
+  at most 100 items; `sortText` carries the order.
+- **Candidates:** lexical scopes innermost first (`LookupParent` hides names
+  declared after the cursor and the left side of `x := |`); `pkg.` → the
+  package's exported members; `x.` → method set (of `*T` when addressable)
+  and fields including promoted ones; struct-literal keys → only the fields;
+  statement keywords at the start of a statement (`case`/`default` × 10 in
+  a switch without a default); `struct`/`interface`/`func`/`chan`/`map` in
+  type positions.
+- **Expectations** (step 2): an exact type from call arguments (variadic
+  aware; `append`'s first argument takes the type the call is assigned to),
+  assignments, typed `var`, `return`, struct/slice/map literal elements,
+  binary operands, `!`, `if`/`for` conditions, map and slice indexes, channel
+  sends, switch cases, and a call's result when completing the function
+  being called. Coarser kinds where gopls uses them: any number next to an
+  untyped constant (`100 * time.▮`), something nillable next to `== nil`,
+  a channel after `<-`, something indexable before `[`, something rangeable
+  after `range`, convertible values in `T(▮)`, and the core type of a
+  generic parameter (`maps.Keys(▮)` wants a map). **Type positions**
+  (declarations, literals, element types, type arguments, assertions, type
+  switch cases) offer only types and packages; a type argument prefers types
+  that satisfy its constraint. One rule goes beyond gopls: when the cursor
+  is on `x` in `x.Name`, candidates that have a member `Name` match.
+- **Mid-edit recovery:** (a) as planned. (b) `repairLine`: when nothing
+  follows the identifier on its line, it closes the brackets that the line
+  left open, and tries `()` (for `go f`/`defer f`), ` {` and ` {}`; the variant
+  with the fewest syntax errors wins. That was enough: (c) and (d) are not
+  needed on the harness yet.
+- **Regression gate:** `internal/complharness/testdata/lsplite-floor.json`
+  records lsplite's top-1/top-5 hit counts per kind on the fast corpus.
+  `make test` (and `go test`) fail if any kind drops below it or the case
+  count changes; the report says when lsplite is above it. `make floor`
+  rewrites it; a drop needs a reason in the commit.
+- **Results** (top-1 / top-5; gopls v0.20.0 on the same cases):
+
+  | kind | fast: gopls | fast: lsplite | real Tour: gopls | real Tour: lsplite |
+  |---|---|---|---|---|
+  | ident | 55.5 / 92.3% | 78.0 / 100% | 66.4 / 98.1% | 80.8 / 99.8% |
+  | selector-pkg | 63.0 / 95.7% | 63.0 / 95.7% | 35.3 / 98.2% | 35.6 / 98.2% |
+  | selector-field | 83.3 / 100% | 91.7 / 100% | 76.4 / 100% | 80.0 / 100% |
+  | call-arg | 36.0 / 62.0% | 52.0 / 64.0% | 36.4 / 85.6% | 49.9 / 89.3% |
+  | linetail-ident | 55.5 / 94.0% | 72.0 / 98.9% | 68.0 / 98.0% | 72.7 / 97.8% |
+  | linetail-selector | 29.3 / 50.0% | 29.3 / 48.3% | 22.7 / 42.1% | 24.0 / 43.6% |
+  | **all** | **52.1 / 85.8%** | **67.2 / 90.2%** | **58.2 / 91.6%** | **66.5 / 92.6%** |
+
+  Much of the lead over gopls comes from the `x.Name` rule and from gopls's
+  deep completions (`time.April` for `ti▮`) pushing the plain identifier
+  down.
+  The real Tour was not used for tuning (only the fast corpus was), so it
+  shows the rules generalize.
+- **Cost:** native p50 ≈ 0.25 ms per didChange + completion on the real Tour
+  (gopls ≈ 1.9 ms); in WASM (Node) `BenchmarkComplete` takes ≈ 1.1 ms.
+  Core WASM 2.21 MB compressed (+72 KB: the matcher, `astutil`, `typeutil`).
+- **Editor:** `@codemirror/lsp-client` keeps lang-go's snippets alongside
+  our items. CodeMirror re-sorts by its own match quality and uses
+  `sortText` only to break ties, so our order shows among equally good
+  prefix matches (the usual case while typing an identifier).
+- **Open:** deep completion (`s.f.M`) and function-call snippets (step 4);
+  literal candidates (`&T{}`, `make(...)`) and unimported packages (phase 5,
+  auto-import); the expected element type of `make([]▮, n)` from the
+  assignment; `ma▮(...)` ranks the user's `main` above `make` (gopls
+  doesn't); linetail-selector top-5 is just below gopls (gopls ranks by
+  expected type through some contexts we don't, e.g. arguments of calls on
+  unfinished lines); keyword cases are not in the harness; layers (c)/(d)
+  of recovery wait for a case that needs them.
 
 ### Phase 5: Hover, auto-import, rename, signature help
 - **Hover** (3–5 days): build-time `go/doc` index keyed by
@@ -190,9 +260,9 @@ code splitting (main bundle is currently 216 KB compressed).
 | Thing | Budget |
 |---|---|
 | Main JS (compressed) | ≤ 150 KB for first paint; editor extras lazy |
-| Core analysis WASM (compressed) | ≤ 2.5 MB (2.14 MB after phase 2) |
+| Core analysis WASM (compressed) | ≤ 2.5 MB (2.14 MB after phase 2, 2.21 MB after phase 4) |
 | Diagnostics after a keystroke | ≤ 50 ms (debounced; 2.8 ms after phase 2) |
-| Completion response | ≤ 30 ms p95 |
+| Completion response | ≤ 30 ms p95 (≈ 1.1 ms in WASM after phase 4) |
 | Editor usable while WASM loads | always: highlighting and vim never wait for the worker |
 
 ## Risks

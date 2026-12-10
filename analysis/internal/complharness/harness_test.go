@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -190,6 +191,37 @@ func TestFastCorpus(t *testing.T) {
 				t.Errorf("%s: %s", r.ID, r.Err)
 			}
 		}
+	}
+	floor, err := LoadFloor("testdata/lsplite-floor.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := floor.Check(rs); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestFloorCheck(t *testing.T) {
+	rs := []Result{{ID: "a:1:1:ident", Rank: 0}, {ID: "a:1:2:ident", Rank: 3}, {ID: "a:1:3:ident", Rank: -1}}
+	f := NewFloor(rs)
+	if got := f["ident"]; got != (FloorEntry{Cases: 3, Top1: 1, Top5: 2}) {
+		t.Fatalf("NewFloor: %+v", got)
+	}
+	if better, err := f.Check(rs); err != nil || len(better) != 0 {
+		t.Fatalf("same results: %v %v", better, err)
+	}
+	worse := slices.Clone(rs)
+	worse[0].Rank = 1
+	if _, err := f.Check(worse); err == nil || !strings.Contains(err.Error(), "ident: top-1 0 (floor 1)") {
+		t.Fatalf("drop not reported: %v", err)
+	}
+	better := slices.Clone(rs)
+	better[2].Rank = 0
+	if b, err := f.Check(better); err != nil || len(b) != 2 { // ident and all
+		t.Fatalf("improvement: %v %v", b, err)
+	}
+	if _, err := f.Check(rs[:2]); err == nil || !strings.Contains(err.Error(), "corpus changed") {
+		t.Fatalf("case count change not reported: %v", err)
 	}
 }
 
