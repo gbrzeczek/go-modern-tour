@@ -547,14 +547,43 @@ checking (`pic`, `wc`, `tree`, `reader`).
   85.5%; ident 81.9 / 99.5% vs 65.3 / 92.6%; call-arg 49.1 / 88.9% vs
   33.4 / 82.5%; linetail-selector 22.1 / 41.4% vs 21.8 / 40.9%;
   unimported 29.0 / 97.6% vs 8.9 / 16.1%.
-- **Interim web adapter:** `web/src/content/lessons.ts` flattens all
-  chapters into the old flat lesson list (bundled eagerly: main JS
-  213 → 238 KB gzip -9) until the lesson tree lands.
+
+**Web: lesson tree** (`web/src/App.tsx`, `Toc.tsx`, `content/tour.ts`):
+- **Routes:** `#/<chapter>/<n>` (1-based, the Tour's own numbering, so
+  `/tour/flowcontrol/8` links map 1:1); unknown hashes fall back to the
+  last page visited (localStorage `page`), else the first page.
+  Back/forward work through the hash.
+- **Lazy content:** the index (the tree with page titles, 5.9 KB raw)
+  ships with the main bundle; each chapter is its own chunk
+  (`import.meta.glob`), loaded on first visit, 1.6–6.9 KB gzip each
+  (methods is the largest). The next chapter is fetched ahead on the last
+  page of a chapter. A failed load offers a retry.
+- **Lesson tree:** "☰ Lessons" (or `:toc` in vim, or a "lesson list" link
+  in the text) opens a drawer: parts (the Tour's modules) → chapters
+  (collapsible, the current one open) → pages; Escape or a click outside
+  closes it.
+- **Per-lesson code** is saved as before, now keyed by the program's path
+  (`code:basics/packages.go`), so it survives upstream renumbering; saved
+  when leaving a page and on unload. Pages without a program hide the
+  editor (it stays mounted, so vim state and the worker are kept).
+- **Shortcuts:** `Alt-←/→` now also work outside the editor;
+  `:run`, `:format`, `:next`, `:prev`, `:reset` unchanged; `:toc` new.
+  In-text "next page" links and "lesson list" links act in the app.
+- **Checked in headless Chromium** (dev server): navigation by buttons,
+  `Alt-→`, in-text links, vim `:next` / `:reset` / `:toc`; edited code
+  kept across navigation and reload, not leaking to other pages; the tree
+  image renders; Run on the playground; diagnostics on the deliberately
+  broken `exported-names.go`; no horizontal scroll at 390 px; no console
+  errors.
+- **Size:** main JS 218 KB gzip -9 (213 KB before phase 6: +5 KB for the
+  index, the tree and routing; the interim eager bundle of the first
+  commit was 238 KB). Still above the 150 KB first-paint budget, as
+  before this phase; splitting the editor out is phase 7's.
 
 ### Phase 7: Offline and polish
 Service worker; Yaegi WASM runner as fallback; progress in IndexedDB;
 shortcut cheat sheet (`?`); configurable keymaps; mobile layout;
-code splitting (main bundle is currently 216 KB compressed).
+code splitting (main bundle is currently 218 KB compressed).
 
 Completion documentation (moved from phase 5): attach `documentation`
 (Markdown, as hover renders it) to the first ~10 completion items, only for

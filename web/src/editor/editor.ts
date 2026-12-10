@@ -16,6 +16,7 @@ export interface EditorCommands {
   next(): void;
   prev(): void;
   reset(): void;
+  toc(): void;
 }
 
 export class TourEditor {
@@ -53,6 +54,7 @@ export class TourEditor {
     Vim.defineEx("next", "n", () => cmds.next());
     Vim.defineEx("prev", "pr", () => cmds.prev());
     Vim.defineEx("reset", "res", () => cmds.reset());
+    Vim.defineEx("toc", "to", () => cmds.toc());
     Vim.defineEx("format", "fo", () => formatDocument(this.view));
   }
 

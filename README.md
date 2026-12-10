@@ -57,8 +57,12 @@ proxy at the same path.
 | `Shift-Alt-F` | Format (gofmt) | `:format` |
 | `F2` | Rename the identifier under the cursor | |
 | `Ctrl/⌘-Shift-Space` | Signature help | |
-| `Alt-→` / `Alt-←` | Next / previous lesson | `:next` / `:prev` |
-| | Reset lesson code | `:reset` |
+| `Alt-→` / `Alt-←` | Next / previous page | `:next` / `:prev` |
+| | Lesson list | `:toc` |
+| | Reset the page's program | `:reset` |
+
+Pages have their own URL (`#/basics/3`); your edits to each program are kept
+in the browser (localStorage).
 
 ## Roadmap
 

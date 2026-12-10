@@ -1,5 +1,6 @@
-import { createEffect, createSignal, For, onMount, Show } from "solid-js";
-import { lessons } from "./content/lessons";
+import { createEffect, createResource, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { chapterEntry, loadChapter, pageHash, pageIndex, pages, parsePageHash, partOf, type PageRef } from "./content/tour";
+import { Toc } from "./Toc";
 import { TourEditor } from "./editor/editor";
 import { chromeVars, palettes } from "./editor/themes";
 import { createLSPClient } from "./lsp/client";
@@ -14,72 +15,140 @@ const store = {
       return d;
     }
   },
-  set: (k: string, v: unknown) => localStorage.setItem(k, JSON.stringify(v)),
+  set: (k: string, v: unknown) => {
+    try {
+      localStorage.setItem(k, JSON.stringify(v));
+    } catch {
+      /* storage full or blocked: code is not kept */
+    }
+  },
+  remove: (k: string) => {
+    try {
+      localStorage.removeItem(k);
+    } catch {
+      /* ignore */
+    }
+  },
 };
 
+// Saved code is keyed by the program's path ("basics/packages.go"), so it
+// survives pages being renumbered upstream.
+const codeKey = (file: string) => `code:${file}`;
+
+function initialPage(): PageRef {
+  return parsePageHash(location.hash) ?? parsePageHash(store.get("page", "")) ?? pages[0];
+}
+
 export function App() {
-  const [index, setIndex] = createSignal(store.get("lesson", 0));
+  const [ref, setRef] = createSignal<PageRef>(initialPage());
+  const [tocOpen, setTocOpen] = createSignal(false);
   const [vimOn, setVimOn] = createSignal(store.get("vim", false));
   const [theme, setTheme] = createSignal(store.get("theme", "Tokyo Night"));
   const [output, setOutput] = createSignal<RunEvent[]>([]);
   const [errors, setErrors] = createSignal("");
   const [running, setRunning] = createSignal(false);
 
+  const [chapter, { refetch }] = createResource(() => ref().chapter, loadChapter);
+  const page = () => {
+    const c = chapter();
+    return c && c.id === ref().chapter ? c.pages[ref().n - 1] : undefined;
+  };
+  const position = () => pageIndex(ref());
+
   let editorEl!: HTMLDivElement;
   let editor!: TourEditor;
   let runAbort: AbortController | undefined;
+  let shownFile: string | undefined; // the program in the editor
 
-  const lesson = () => lessons[index()];
-  const codeKey = (i: number) => `code:${lessons[i].id}`;
+  const saveCode = () => shownFile && store.set(codeKey(shownFile), editor.text);
 
-  const go = (i: number) => {
-    if (i < 0 || i >= lessons.length) return;
-    store.set(codeKey(index()), editor.text);
-    setIndex(i);
+  const goTo = (r: PageRef | undefined) => {
+    if (r) location.hash = pageHash(r);
   };
+  const next = () => goTo(pages[position() + 1]);
+  const prev = () => goTo(pages[position() - 1]);
+  const toggleToc = () => setTocOpen((o) => !o);
 
   const run = async () => {
+    if (!shownFile) return;
     runAbort?.abort();
-    runAbort = new AbortController();
+    const abort = (runAbort = new AbortController());
     setRunning(true);
     setOutput([]);
     setErrors("");
     try {
-      const res = await runOnPlayground(editor.text, runAbort.signal);
+      const res = await runOnPlayground(editor.text, abort.signal);
       setErrors(res.errors);
       // Replay events with their recorded delays (capped) so goroutine output feels live.
       for (const ev of res.events) {
         if (ev.delay) await new Promise((r) => setTimeout(r, Math.min(ev.delay / 1e6, 2000)));
-        if (runAbort.signal.aborted) return;
+        if (abort.signal.aborted) return;
         setOutput((o) => [...o, ev]);
       }
     } catch (e) {
       if ((e as Error).name !== "AbortError") setErrors(String(e));
     } finally {
-      setRunning(false);
+      if (runAbort === abort) setRunning(false);
     }
   };
 
   const reset = () => {
-    localStorage.removeItem(codeKey(index()));
-    editor.setText(lesson().code);
+    const p = page();
+    if (!p?.file) return;
+    store.remove(codeKey(p.file));
+    editor.setText(p.code ?? "");
   };
 
   onMount(() => {
-    editor = new TourEditor(editorEl, createLSPClient(), { run, next: () => go(index() + 1), prev: () => go(index() - 1), reset }, {
+    editor = new TourEditor(editorEl, createLSPClient(), { run, next, prev, reset, toc: toggleToc }, {
       vim: vimOn(),
       theme: theme(),
     });
-    window.addEventListener("beforeunload", () => store.set(codeKey(index()), editor.text));
+    if (location.hash !== pageHash(ref())) history.replaceState(null, "", pageHash(ref()));
+    const onHash = () => {
+      const r = parsePageHash(location.hash);
+      if (r) setRef(r);
+      else history.replaceState(null, "", pageHash(ref()));
+    };
+    // Alt-←/→ outside the editor (the editor's own keymap handles them inside).
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && tocOpen()) return setTocOpen(false);
+      if (e.defaultPrevented || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (e.key === "ArrowRight") (e.preventDefault(), next());
+      else if (e.key === "ArrowLeft") (e.preventDefault(), prev());
+    };
+    window.addEventListener("hashchange", onHash);
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("beforeunload", saveCode);
+    onCleanup(() => {
+      window.removeEventListener("hashchange", onHash);
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("beforeunload", saveCode);
+    });
   });
 
+  // Leaving a page: keep its program. Arriving: show the saved or original one.
   createEffect(() => {
-    const i = index();
-    store.set("lesson", i);
-    editor.setText(store.get(codeKey(i), lessons[i].code));
-    setOutput([]);
-    setErrors("");
-    editor.focus();
+    const r = ref();
+    const p = page();
+    if (!p) return;
+    store.set("page", pageHash(r));
+    document.title = `${p.title} · Go Modernized Tour`;
+    if (p.file !== shownFile) {
+      saveCode();
+      runAbort?.abort();
+      setRunning(false);
+      setOutput([]);
+      setErrors("");
+      shownFile = p.file;
+      if (p.file) {
+        editor.setText(store.get(codeKey(p.file), p.code ?? ""));
+        if (!tocOpen()) editor.focus();
+      }
+    }
+    // Last page of a chapter: fetch the next chapter ahead.
+    const after = pages[pageIndex(r) + 1];
+    if (after && after.chapter !== r.chapter) loadChapter(after.chapter).catch(() => {});
   });
   createEffect(() => (store.set("vim", vimOn()), editor.setVim(vimOn())));
   createEffect(() => {
@@ -88,32 +157,81 @@ export function App() {
     for (const [k, v] of Object.entries(chromeVars(theme()))) document.documentElement.style.setProperty(k, v);
   });
 
+  // Links in lesson text: data-action="next" / "toc"; others are plain links.
+  const onArticleClick = (e: MouseEvent) => {
+    const a = (e.target as Element).closest?.("a[data-action]");
+    if (!a) return;
+    e.preventDefault();
+    if (a.getAttribute("data-action") === "next") next();
+    else setTocOpen(true);
+  };
+
+  const entry = () => chapterEntry(ref().chapter)!;
+  const crumb = () => {
+    const part = partOf(ref().chapter)?.title;
+    const title = entry().title.replace(/\.$/, "");
+    return part && part !== title ? `${part} › ${title}` : title;
+  };
+  const neighbour = (d: number) => {
+    const r = pages[position() + d];
+    return r && chapterEntry(r.chapter)!.pages[r.n - 1];
+  };
+
   return (
     <div class="app">
       <header>
+        <button class="toc-button" onClick={toggleToc} aria-expanded={tocOpen()} title="Lessons (:toc in vim)">
+          ☰ Lessons
+        </button>
         <span class="brand">Go · Modernized Tour</span>
-        <select value={index()} onChange={(e) => go(+e.currentTarget.value)}>
-          <For each={lessons}>{(l, i) => <option value={i()}>{`${i() + 1}. ${l.title}`}</option>}</For>
-        </select>
+        <span class="crumb">{crumb()}</span>
         <span class="spacer" />
         <label>
           <input type="checkbox" checked={vimOn()} onChange={(e) => setVimOn(e.currentTarget.checked)} /> Vim
         </label>
-        <select value={theme()} onChange={(e) => setTheme(e.currentTarget.value)}>
+        <select value={theme()} onChange={(e) => setTheme(e.currentTarget.value)} aria-label="Color scheme">
           <For each={Object.keys(palettes)}>{(name) => <option>{name}</option>}</For>
         </select>
       </header>
-      <main>
-        <article>
-          <h1>{lesson().title}</h1>
-          <div innerHTML={lesson().body} />
-          <nav>
-            <button disabled={index() === 0} onClick={() => go(index() - 1)}>← Prev</button>
-            <span>{index() + 1} / {lessons.length}</span>
-            <button disabled={index() === lessons.length - 1} onClick={() => go(index() + 1)}>Next →</button>
+      <main classList={{ "no-code": !!page() && !page()!.file }}>
+        <article onClick={onArticleClick}>
+          <Show
+            when={page()}
+            fallback={
+              <Show when={chapter.error} fallback={<p class="muted">Loading…</p>}>
+                <p>
+                  This chapter could not be loaded. <button onClick={() => refetch()}>Retry</button>
+                </p>
+              </Show>
+            }
+          >
+            {(p) => (
+              <>
+                <p class="page-of">
+                  {entry().title.replace(/\.$/, "")} · {ref().n} / {entry().pages.length}
+                </p>
+                <h1>{p().title}</h1>
+                <div class="lesson" innerHTML={p().html} />
+              </>
+            )}
+          </Show>
+          <nav class="pager">
+            <button disabled={position() <= 0} onClick={prev} title={neighbour(-1) ? `Previous: ${neighbour(-1)}` : undefined}>
+              ← Prev
+            </button>
+            <span>
+              {position() + 1} / {pages.length}
+            </span>
+            <button
+              disabled={position() >= pages.length - 1}
+              onClick={next}
+              title={neighbour(1) ? `Next: ${neighbour(1)}` : undefined}
+            >
+              Next →
+            </button>
           </nav>
         </article>
-        <section class="work">
+        <section class="work" aria-hidden={!page()?.file}>
           <div class="editor" ref={editorEl} />
           <div class="toolbar">
             <button onClick={run} disabled={running()}>{running() ? "Running…" : "Run ▶"}</button>
@@ -125,6 +243,9 @@ export function App() {
           </pre>
         </section>
       </main>
+      <Show when={tocOpen()}>
+        <Toc current={ref()} onClose={() => setTocOpen(false)} />
+      </Show>
     </div>
   );
 }
