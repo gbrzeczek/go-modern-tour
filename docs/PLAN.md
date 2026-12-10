@@ -596,9 +596,10 @@ Tour.
 
 **Exercise checks** (`web/src/content/checks/<name>.go`, hand-written,
 embedded into the chapter JSON by the converter; mapped to exercises in
-`gencontent.checks`): Loops and Functions, Slices (`pic`), Maps (`wc`),
-Stringers, Errors, Readers (`reader`), rot13Reader, Images (`pic`) and
-Equivalent Binary Trees (`tree`). Stringers and rot13Reader have no x/tour helper; the original
+`gencontent.checks`): every exercise of the Tour: Loops and Functions,
+Slices (`pic`), Maps (`wc`), Fibonacci closure, Stringers, Errors,
+Readers (`reader`), rot13Reader, Images (`pic`), Equivalent Binary
+Trees (`tree`) and Web Crawler. Stringers and rot13Reader have no x/tour helper; the original
 Tour only prints their output. Their checks test `String()` on five
 addresses (also through `fmt`), and rot13 decoding of both cases,
 non-letters left alone, 1-byte reads and an underlying reader that
@@ -618,6 +619,18 @@ returns its last bytes together with `io.EOF`
   the check prints what it is about to call first, so the output ends at
   a line pointing to the page's note (on the playground the program is
   killed, exit 137).
+- **Fibonacci closure:** the first 30 values (0, 1, 1, 2, ...), and a
+  second closure made after the first was used must start at 0 again,
+  which catches state kept in package variables.
+- **Web Crawler** crawls with the check's own `Fetcher` (the Tour's five
+  URLs with their cycles, each fetch sleeping 50 ms) and requires: no URL
+  fetched twice; all five fetched; at least two fetches overlapping;
+  `Crawl` returns only when no fetch is running and none starts later
+  (otherwise `main` exits before the crawl ends); and on a chain
+  a → b → c → d, depth 2 fetches a and b only. A 3 s limit catches
+  deadlocks. The playground's fake clock (sleeps return at once when
+  every goroutine waits) keeps the overlap and the time limit working,
+  as checked there.
 - **How:** "Check ✓" (`Ctrl/⌘-Shift-Enter`, `:check`) sends the user's
   program to the playground with the check as a second file
   (`tourcheck.go`, the playground's txtar format). The check's `init`
@@ -662,13 +675,15 @@ before; still over the 150 KB first-paint budget, as before; phase 7
 splits the editor out). Lesson content outside the main bundle: index
 5.9 KB raw in the main bundle, chapters 1.6–9.4 KB gzip each, loaded on
 demand; about page 2.1 KB; the tree image 14 KB. `make test` takes about
-13 s from clean with an empty test cache here (go test: harness 5 s,
-gencontent with the check builds 6 s, lsplite 7 s, in parallel).
+19 s from clean with an empty test cache here (go test: harness 6 s,
+gencontent with the check builds 14 s, mostly the crawler's timing
+cases, lsplite 8 s, in parallel).
 
-**Left open:** Fibonacci closure, Web Crawler and the HTTP handlers
-exercise have no check. Solutions are
+**Left open:** every exercise has a check. (The Tour's
+`solutions/http.go` belongs to an exercise that is no longer in the
+Tour.) Solutions are
 not shown, as in the original Tour (they sit in its source repository,
-`_content/tour/solutions`, and its UI never links them); we copy nine
+`_content/tour/solutions`, and its UI never links them); we copy eleven
 of them only as test data for the checks. The lesson pages are English
 only (the Tour's translations live in other repositories); Run/Check
 need the playground (no offline run until phase 7).

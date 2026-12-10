@@ -164,4 +164,6 @@ var checks = map[string]string{
 	"methods/exercise-rot-reader.go":                  "rot13",
 	"flowcontrol/exercise-loops-and-functions.go":     "loops",
 	"methods/exercise-errors.go":                      "errors",
+	"moretypes/exercise-fibonacci-closure.go":         "fibonacci",
+	"concurrency/exercise-web-crawler.go":             "crawler",
 }

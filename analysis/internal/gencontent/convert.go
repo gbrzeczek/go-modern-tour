@@ -81,6 +81,8 @@ var checkSolutions = map[string]string{
 	"rot13":     "rot13.go",
 	"loops":     "loops.go",
 	"errors":    "errors.go",
+	"fibonacci": "fib.go",
+	"crawler":   "webcrawler.go",
 }
 
 // Output paths, relative to the repository root. Convert owns the

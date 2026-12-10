@@ -174,6 +174,110 @@ func Sqrt(x float64) (float64, error) { return 0, ErrNegativeSqrt(x) }`,
 	}
 }
 
+func init() {
+	wrongSolutions["fibonacci"] = []string{
+		// Starts at 1, 1 (a common reading of "fibonacci numbers").
+		`func fibonacci() func() int {
+	a, b := 1, 1
+	return func() int {
+		r := a
+		a, b = b, a+b
+		return r
+	}
+}`,
+		// State in package variables: a second closure continues the first.
+		`var a, b = 0, 1
+
+func fibonacci() func() int {
+	return func() int {
+		r := a
+		a, b = b, a+b
+		return r
+	}
+}`,
+		`func fibonacci() func() int { return func() int { return 0 } }`,
+	}
+	// Each is a whole Crawl; the prelude has Fetcher, fmt, sync and time.
+	wrongSolutions["crawler"] = []string{
+		// Deduplicated but sequential.
+		`var seen = struct {
+	sync.Mutex
+	m map[string]bool
+}{m: map[string]bool{}}
+
+func Crawl(url string, depth int, fetcher Fetcher) {
+	seen.Lock()
+	if depth <= 0 || seen.m[url] {
+		seen.Unlock()
+		return
+	}
+	seen.m[url] = true
+	seen.Unlock()
+	_, urls, err := fetcher.Fetch(url)
+	if err != nil {
+		return
+	}
+	for _, u := range urls {
+		Crawl(u, depth-1, fetcher)
+	}
+}`,
+		// Parallel but fetches the same URLs again.
+		`func Crawl(url string, depth int, fetcher Fetcher) {
+	if depth <= 0 {
+		return
+	}
+	_, urls, err := fetcher.Fetch(url)
+	if err != nil {
+		return
+	}
+	var wg sync.WaitGroup
+	for _, u := range urls {
+		wg.Add(1)
+		go func() { defer wg.Done(); Crawl(u, depth-1, fetcher) }()
+	}
+	wg.Wait()
+}`,
+		// Parallel and deduplicated, but returns before the crawl is done.
+		`var seen sync.Map
+
+func Crawl(url string, depth int, fetcher Fetcher) {
+	if _, dup := seen.LoadOrStore(url, true); depth <= 0 || dup {
+		return
+	}
+	_, urls, err := fetcher.Fetch(url)
+	if err != nil {
+		return
+	}
+	for _, u := range urls {
+		go Crawl(u, depth-1, fetcher)
+	}
+}`,
+		// Parallel, deduplicated and waits, but ignores depth.
+		`var seen sync.Map
+
+func Crawl(url string, depth int, fetcher Fetcher) {
+	if _, dup := seen.LoadOrStore(url, true); dup {
+		return
+	}
+	_, urls, err := fetcher.Fetch(url)
+	if err != nil {
+		return
+	}
+	var wg sync.WaitGroup
+	for _, u := range urls {
+		wg.Add(1)
+		go func() { defer wg.Done(); Crawl(u, depth-1, fetcher) }()
+	}
+	wg.Wait()
+}`,
+		// Deadlocks waiting on an unbuffered channel nobody sends to.
+		`func Crawl(url string, depth int, fetcher Fetcher) {
+	fetcher.Fetch(url)
+	<-make(chan bool)
+}`,
+	}
+}
+
 // solutionFixes patch a Tour solution before it is run with its check.
 // The Tour's errors.go returns "Sqrt: negative number -2", but the
 // exercise text (which the check follows) asks for
@@ -192,6 +296,8 @@ var wrongPreludes = map[string]string{
 	"rot13":     "package main\n\nimport \"io\"\n\ntype rot13Reader struct {\n\tr io.Reader\n}\n\n%s\n\nfunc main() {}\n",
 	"loops":     "package main\n\n%s\n\nfunc main() {}\n",
 	"errors":    "package main\n\nimport (\n\t\"fmt\"\n\t\"math\"\n)\n\nvar _ = math.Pi\n\n%s\n\nfunc main() {}\n",
+	"fibonacci": "package main\n\n%s\n\nfunc main() {}\n",
+	"crawler":   "package main\n\nimport (\n\t\"fmt\"\n\t\"sync\"\n)\n\nvar _ = fmt.Sprint\nvar _ sync.Mutex\n\ntype Fetcher interface {\n\tFetch(url string) (body string, urls []string, err error)\n}\n\n%s\n\nfunc main() {}\n",
 	"trees":     "package main\n\nimport \"golang.org/x/tour/tree\"\n\n%s\n\nfunc main() {}\n",
 }
 
