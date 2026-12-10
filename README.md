@@ -49,6 +49,12 @@ The dev server proxies `/api/compile` to `play.golang.org`. For production,
 self-host [golang/playground](https://github.com/golang/playground) or a small
 proxy at the same path.
 
+The production build includes a service worker (`web/src/sw/`): after the
+first visit, lessons, the editor and the language server work offline. Serve
+`index.html` and `sw.js` with `Cache-Control: no-cache` (everything under
+`assets/` is content-hashed). A new deployment shows "A new version of the
+site is available" with a Reload button in open tabs.
+
 ## Shortcuts
 
 | Keys | Action | Vim ex |

@@ -34,7 +34,7 @@ Main thread                                   Web Worker
 │ @codemirror/lsp-client ───────────┼─JSON────►│  go/format, go/doc indexes      │
 │ Run ─► /api/compile (playground)  │  strings │  stdlib + x/tour type data      │
 └──────────────────────────────────┘          └─────────────────────────────────┘
-Service worker (later): caches app, WASM, data, lessons → works offline
+Service worker: precaches app, WASM, data, lessons → works offline (phase 7)
 ```
 
 Design rules:
@@ -735,6 +735,55 @@ through `Server.Handle`; check the response size and latency in WASM.
   0.2 s locally with the editor chunk delayed by 2 s (the program shows as
   text meanwhile), then highlighting, completion, `Shift-Alt-F`, `F2`,
   `Alt-→` from the lesson text, vim on; no console errors.
+
+**Service worker** (`web/src/sw/`: `sw.ts`, built by `sw-plugin.ts`;
+registered by `register.ts`):
+- **Hand-written, no Workbox** (vite-plugin-pwa would add a dependency
+  tree and a runtime for what is about 90 lines here). A Vite plugin runs
+  after the build, lists every file in `dist`, strips types from `sw.ts`
+  with Vite's own `transformWithOxc` and writes `dist/sw.js` with the list
+  and a version: a hash of `sw.ts` and every file's name and content.
+- **Precache everything** on install: the app shell, every lazy chunk
+  (editor, vim, LSP client, all lesson chapters, about page), the core
+  WASM, type data, import index, every package's docs, images: 63 files,
+  10.7 MB raw, 3.0 MB gzip (the WASM is 2.3 MB of it). Considered: caching
+  docs and chapters on first use only (saves ~0.3 MB gzip), rejected
+  because "works offline after a first visit" would then mean only for
+  what that visit happened to open; the extra is 10% of the WASM.
+  Registration waits for the `load` event, so the precache never competes
+  with first paint. The Yaegi runner (below) is the exception: listed as
+  runtime-only, cached on first use, kept across versions while a build
+  still lists it.
+- **Fetch:** navigations get the cached `index.html` (routes are in the
+  hash); other same-origin GETs come from this version's cache, then the
+  runtime cache, then the network. `/api/compile` is a POST and never
+  touched. Cache matches use `ignoreVary`: servers may send `Vary: Origin`
+  (Vite's preview does) and module scripts carry an `Origin` header the
+  precache requests didn't, which made every module a miss offline.
+- **Updates:** a new build changes `sw.js`; the browser finds it on the
+  next navigation (and the app asks every hour and when a tab is shown
+  again, at most every 5 minutes). It installs next to the old worker and
+  **waits**, so an open page keeps loading its own version's lazy chunks.
+  The app then shows "A new version of the site is available. Reload";
+  the button tells the waiting worker to `skipWaiting`, the page reloads
+  on `controllerchange` (the program is saved on unload, as always), and
+  the new worker deletes the old version's cache on activate. The first
+  install shows "Ready to work offline." for a few seconds. No forced
+  reloads.
+- **Hosting:** `index.html` and `sw.js` must be served without long-term
+  caching (`Cache-Control: no-cache`); `assets/` are content-hashed and
+  can be immutable.
+- An **"Offline" badge** shows in the header while `navigator.onLine` is
+  false.
+- Checked in headless Chromium (production build, `vite preview`): after
+  the first visit and "Ready to work offline", with the context offline:
+  reload, a chapter never opened before, the editor, diagnostics and hover
+  with `fmt` docs (fetched by the worker through the service worker), vim
+  turned on (its chunk), all work. Update: a rebuild while the page is
+  open → "new version" notice; the old version still loads a chapter it
+  hadn't loaded; Reload → new version controls the page, one cache left,
+  the edited program kept.
+- Size: main bundle +0.7 KB (18.0 KB first paint); `sw.js` 2.4 KB gzip.
 
 ## Budgets
 

@@ -1,12 +1,13 @@
 import { defineConfig } from "vite";
 import solid from "vite-plugin-solid";
 import { HttpsProxyAgent } from "https-proxy-agent";
+import { serviceWorker } from "./src/sw/sw-plugin";
 
 // Vite's dev proxy ignores HTTPS_PROXY; honour it (needed in sandboxed/cloud dev environments).
 const outboundProxy = process.env.HTTPS_PROXY || process.env.https_proxy;
 
 export default defineConfig({
-  plugins: [solid()],
+  plugins: [solid(), serviceWorker()],
   worker: { format: "es" },
   build: {
     manifest: true, // read by scripts/sizes.mjs

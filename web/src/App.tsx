@@ -4,6 +4,7 @@ import { Toc } from "./Toc";
 import type { TourEditor } from "./editor/editor";
 import { chromeVars, palettes } from "./editor/palettes";
 import { commandFor, loadKeys, type AppCommand } from "./keys";
+import { registerServiceWorker } from "./sw/register";
 import { runOnPlayground, splitImages, type RunEvent } from "./runner";
 
 const store = {
@@ -68,6 +69,9 @@ export function App() {
   const position = () => pageIndex(ref());
 
   const [keys] = createSignal(loadKeys());
+  const [online, setOnline] = createSignal(navigator.onLine);
+  // A message at the foot of the window (offline ready, update available).
+  const [notice, setNotice] = createSignal<{ text: string; action?: { label: string; run: () => void } }>();
 
   let editorEl!: HTMLDivElement;
   let placeholderEl: HTMLPreElement | undefined;
@@ -152,6 +156,18 @@ export function App() {
   const actions: Record<Exclude<AppCommand, "format" | "rename">, () => void> = { run, check, next, prev, reset, toc: toggleToc };
 
   onMount(() => {
+    registerServiceWorker({
+      offlineReady: () => {
+        setNotice({ text: "Ready to work offline." });
+        setTimeout(() => setNotice((n) => (n?.action ? n : undefined)), 6000);
+      },
+      updateReady: (apply) =>
+        setNotice({ text: "A new version of the site is available.", action: { label: "Reload", run: apply } }), // beforeunload saves the code
+    });
+    const onOnline = () => setOnline(navigator.onLine);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOnline);
+    onCleanup(() => (window.removeEventListener("online", onOnline), window.removeEventListener("offline", onOnline)));
     editorChunk.then(({ TourEditor }) => {
       const focused = document.activeElement === placeholderEl;
       editor = new TourEditor(editorEl, actions, { vim: vimOn(), theme: theme(), keys: keys(), doc: draft() });
@@ -248,6 +264,9 @@ export function App() {
         <span class="brand">Go · Modernized Tour</span>
         <span class="crumb">{crumb()}</span>
         <span class="spacer" />
+        <Show when={!online()}>
+          <span class="offline" title="No network: lessons and the editor work from the cache; Run needs the playground">Offline</span>
+        </Show>
         <a class="about-link" href={ABOUT}>About</a>
         <label>
           <input type="checkbox" checked={vimOn()} onChange={(e) => setVimOn(e.currentTarget.checked)} /> Vim
@@ -331,6 +350,15 @@ export function App() {
           </pre>
         </section>
       </main>
+      <Show when={notice()}>
+        {(n) => (
+          <div class="notice" role="status">
+            {n().text}
+            <Show when={n().action}>{(a) => <button onClick={() => a().run()}>{a().label}</button>}</Show>
+            <button class="close" aria-label="Dismiss" onClick={() => setNotice(undefined)}>✕</button>
+          </div>
+        )}
+      </Show>
       <Show when={tocOpen()}>
         <Toc current={ref()} onClose={() => setTocOpen(false)} />
       </Show>
