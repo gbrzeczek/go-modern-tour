@@ -270,7 +270,7 @@ What landed (`lsplite/complete.go`, `textDocument/completion`):
   case that needs them shows up. In the editor, lang-go's own keyword
   snippets can appear next to our keyword items.
 
-### Phase 5: Signature help, auto-import, hover, rename (in progress)
+### Phase 5: Signature help, auto-import, hover, rename (done)
 Plan:
 - **Signature help**: from the enclosing call and its `types.Signature`.
 - **Auto-import** (2–4 days): build-time index of exported standard library
@@ -410,6 +410,57 @@ What landed:
   - **Cost** (WASM): 0.19 ms per hover, 2.6 ms with the didChange before it
     (Tour-sized program). `go/doc/comment`, `go/format` and objectpath are
     now in the core WASM.
+- **Rename** (`lsplite/rename.go`, `textDocument/rename` and
+  `textDocument/prepareRename`, F2 in the editor):
+  - **What is renamed**: every identifier whose object (`Info.Defs` /
+    `Info.Uses`, instantiated generics mapped to their origin) is a
+    target. Targets beyond the object itself: for a type, the embedded
+    fields named after it (`d.Base` follows `Base`), and renaming an
+    embedded field renames its type; for a method, the methods of that
+    name of the file's interfaces the receiver implements, and of the
+    file's other types implementing those interfaces, closed transitively
+    (renaming `Shape.Area` renames `Sq.Area` and the calls, not an
+    unrelated `Other.Area`); a type switch's variable in every clause and
+    its declaring identifier; an import's name (the spec gets a name, or
+    loses one that becomes the package's own); labels.
+  - **Refused up front** (with a message saying why): not an identifier,
+    `_`, built-ins, objects of other packages (also embedded fields of
+    their types), `main` and `init`, a name already declared in the same
+    scope or, for package-level names, imported; a field or method
+    colliding with any field or method of the same type, promoted ones
+    included (`LookupFieldOrMethod`); files with syntax errors.
+  - **Then checked by re-checking**: the renamed text is type-checked and
+    every identifier must denote the same object as before, positions
+    mapped through the edits. A renamed reference that resolves elsewhere
+    is shadowed ("the reference on line 9 would refer to variable total
+    (line 8) instead"); another reference that now resolves to the renamed
+    object is hidden by it ("it would hide variable limit (line 3),
+    referenced on line 7"). More type errors than before also refuse the
+    rename, with the first new one: that covers implementations of other
+    packages' interfaces (`String` of a `fmt.Stringer`, `Error` of an
+    `error`) and anything the explicit checks miss. One check costs about
+    as much as a keystroke's.
+  - **Tests** for each conflict and each kind of target, through
+    `Server.Handle`; renaming every declared identifier of the corpus to a
+    fresh name succeeds and checks clean (60 renames; with `TOUR_DIR`, 571
+    on the real Tour), refusing only methods other packages' interfaces
+    need and embedded fields of other packages' types.
+  - **Editor**: lsp-client's F2 dialog; a refusal shows "Rename request
+    failed: <reason>". lsp-client does not call `prepareRename`; it is
+    served and advertised for other clients.
+  - **Cost** (WASM): 2.9 ms to rename a type used throughout a Tour-sized
+    program.
+- **Size**: core WASM 2.31 MB gzip -9 after phase 5 (2.22 MB after phase
+  4; vite's own gzip reports 2.35 MB): +89 KB in all, of which signature
+  help, auto-import and hover (go/doc/comment, objectpath) 60 KB and
+  rename 29 KB. 190 KB left in the budget.
+- **Left open**: completion items carry no documentation (lsp-client would
+  show `documentation`, but sending it with every item is wasteful and it
+  has no `completionItem/resolve`); unimported completion doesn't offer
+  deep items or `pkg.Name` without the `pkg.` typed (gopls doesn't
+  either); rename is single-file, like everything in lsplite; gopls's
+  `unimported-pkg` answers vary by run, so that kind is not
+  strict-compared.
 
 ### Phase 6: Content pipeline
 Convert the Tour `.article` / present files into lesson JSON at build time;
@@ -426,10 +477,11 @@ code splitting (main bundle is currently 216 KB compressed).
 | Thing | Budget |
 |---|---|
 | Main JS (compressed) | ≤ 150 KB for first paint; editor extras lazy |
-| Core analysis WASM (compressed) | ≤ 2.5 MB (2.14 MB after phase 2, 2.22 MB after phase 4) |
+| Core analysis WASM (compressed) | ≤ 2.5 MB (2.14 MB after phase 2, 2.22 MB after phase 4, 2.31 MB after phase 5; gzip -9) |
 | Data next to the WASM (compressed) | type data 124 KB, auto-import index 9 KB (fetched after the WASM, never blocking it); docs per package on first use (fmt 8 KB; 240 KB for all 58) |
 | Diagnostics after a keystroke | ≤ 50 ms (debounced; 2.8 ms after phase 2) |
 | Completion response | ≤ 30 ms p95 (≈ 1–3 ms in WASM after phase 4) |
+| Hover, signature help, rename | ≤ 30 ms (WASM after phase 5: hover 0.2 ms, signature help 5.8 ms on an unfinished line, rename 2.9 ms) |
 | Editor usable while WASM loads | always: highlighting and vim never wait for the worker |
 
 ## Risks

@@ -63,6 +63,10 @@ env -i PATH="$PATH" HOME="$HOME" GOOS=js GOARCH=wasm go test -exec="$(go env GOR
 - Completion in the editor goes through our own source
   (`web/src/lsp/completion.ts`), not lsp-client's: it applies
   `additionalTextEdits` of snippet items (auto-import needs both).
+- Rename refuses anything that would change what an identifier denotes: it
+  re-checks the result and compares every identifier's object
+  (`lsplite/rename.go`). Add a test to `TestRenameConflicts` for every new
+  refusal.
 - Quick fixes travel in `Diagnostic.data.fixes` (see `web/src/lsp/diagnostics.ts`);
   also serve them from `textDocument/codeAction`.
 - LSP positions are UTF-16. Always convert with `lsplite.OffsetOf` /

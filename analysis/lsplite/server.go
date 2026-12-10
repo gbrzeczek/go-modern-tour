@@ -105,6 +105,7 @@ func (s *Server) Handle(msg string) string {
 				"completionProvider":         map[string]any{"triggerCharacters": []string{"."}},
 				"signatureHelpProvider":      map[string]any{"triggerCharacters": []string{"(", ","}},
 				"hoverProvider":              true,
+				"renameProvider":             map[string]any{"prepareProvider": true},
 				"positionEncoding":           "utf-16",
 			},
 			"serverInfo": map[string]any{"name": "lsplite", "version": "0.0.1"},
@@ -172,6 +173,23 @@ func (s *Server) Handle(msg string) string {
 		}
 		json.Unmarshal(req.Params, &p)
 		return s.reply(req.ID, s.hover(p.TextDocument.URI, p.Position), nil)
+	case "textDocument/prepareRename":
+		var p struct {
+			TextDocument textDocumentItem `json:"textDocument"`
+			Position     Position         `json:"position"`
+		}
+		json.Unmarshal(req.Params, &p)
+		result, err := s.prepareRename(p.TextDocument.URI, p.Position)
+		return s.reply(req.ID, result, err)
+	case "textDocument/rename":
+		var p struct {
+			TextDocument textDocumentItem `json:"textDocument"`
+			Position     Position         `json:"position"`
+			NewName      string           `json:"newName"`
+		}
+		json.Unmarshal(req.Params, &p)
+		result, err := s.rename(p.TextDocument.URI, p.Position, p.NewName)
+		return s.reply(req.ID, result, err)
 	case "textDocument/signatureHelp":
 		var p struct {
 			TextDocument textDocumentItem `json:"textDocument"`
