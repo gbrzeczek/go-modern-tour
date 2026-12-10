@@ -1,0 +1,4 @@
+node_modules/
+dist/
+src/lsp/analysis.wasm
+src/lsp/wasm_exec.js
