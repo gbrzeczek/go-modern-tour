@@ -21,7 +21,7 @@ phones.
 | App shell | Vite + SolidJS 1.x | No virtual DOM, small runtime. Solid 2 waits for vite-plugin-solid support. |
 | Language intelligence | **lsplite**: our own single-file Go LSP compiled to WASM, in a Web Worker | gopls can't run in a browser (it runs `go list` and needs a real filesystem). Server-side gopls means hosting and latency. Tour code is single-file and uses fixed imports, which is what makes our own server feasible. |
 | Protocol boundary | Plain LSP JSON-RPC strings over postMessage | Lets a server-side gopls replace or augment the worker with no editor changes. |
-| Running code | Go Playground backend at `/api/compile`; Yaegi-in-WASM fallback later | Matches real Go (goroutines, `time`). A WASM build of the real compiler is tens of MB. |
+| Running code | Go Playground backend at `/api/compile`; no offline runner | Matches real Go (goroutines, `time`). A WASM build of the real compiler is tens of MB; Yaegi with its stdlib is 8.3 MB gzip and can't run the exercise checks (phase 7). |
 | Content | Convert the BSD-licensed Tour of Go (`golang.org/x/website/tour`) at build time | Keep license and attribution. Use our own name and branding, never present the app as the official Tour. |
 
 ## Architecture
@@ -688,7 +688,7 @@ of them only as test data for the checks. The lesson pages are English
 only (the Tour's translations live in other repositories); Run/Check
 need the playground (no offline run until phase 7).
 
-### Phase 7: Offline and polish (in progress)
+### Phase 7: Offline and polish (done; Yaegi runner dropped)
 Service worker; Yaegi WASM runner as fallback; progress in IndexedDB;
 shortcut cheat sheet (`?`); configurable keymaps; mobile layout;
 code splitting (main bundle is currently 219 KB compressed).
@@ -886,11 +886,38 @@ its own chunk, 1.6 KB; `keys.ts`; first paint 19.8 KB after it):
   scroll on lesson, code, menu, shortcut sheet and lesson tree; tabs,
   Run → output, menu → shortcut sheet; editor not focused on page change.
 
+**Yaegi runner: dropped.** Measured: Yaegi v0.16.3 with its standard
+library symbols (`stdlib.Symbols`) builds to **39.5 MB of WASM, 8.3 MB
+gzip -9**: 3.6× the language server, for a fallback only used offline.
+A symbol table limited to the Tour's packages (`yaegi extract`) would be
+smaller but still several MB, and Yaegi could not run what the exercise
+checks rely on anyway (a second file whose `init` runs first and calls
+`os.Exit`, which would kill the WASM instance, and the playground's fake
+clock for the timing checks). Decision (with the project owner): Run and
+Check stay on the playground, which is reachable in normal use. Offline,
+they fail with a plain message: "Can't reach the Go Playground: running
+programs and exercise checks need a network connection. Lessons, the
+editor and its language features keep working offline." (also when the
+network is down without the browser noticing), and the header's
+"Offline" badge says so in its tooltip. The service worker keeps its
+runtime-only file list (empty now) for a large optional download later.
+
+**Summary of phase 7 sizes (gzip -9):** first paint 20.5 KB (was 219 KB;
+budget 150 KB, enforced by `npm run build`); lazy: editor (CodeMirror)
+142 KB, vim 37 KB, LSP client 19 KB, shortcut sheet 1.6 KB; core WASM
+2.33 MB (+5 KB for completion docs); `sw.js` 2.4 KB; everything the
+service worker precaches 3.0 MB (10.7 MB raw).
+
+**Left open:** an offline runner (above); signature-help and completion
+keys aren't configurable; the lesson tree marks exercises by their "Exercise:"
+title rather than a field in the index; progress isn't exported or synced
+across devices.
+
 ## Budgets
 
 | Thing | Budget |
 |---|---|
-| Main JS (compressed) | ≤ 150 KB for first paint; editor extras lazy (17.3 KB after phase 7's split; editor 142 KB, vim 37 KB, LSP client 19 KB, all lazy; checked by `npm run build`) |
+| Main JS (compressed) | ≤ 150 KB for first paint; editor extras lazy (20.5 KB after phase 7; editor 142 KB, vim 37 KB, LSP client 19 KB, all lazy; checked by `npm run build`) |
 | Core analysis WASM (compressed) | ≤ 2.5 MB (2.14 MB after phase 2, 2.22 MB after phase 4, 2.31 MB after phase 5, 2.33 MB with completion docs; gzip -9) |
 | Lesson content (compressed) | index in the main bundle (5.9 KB raw); chapters 1.6–9.4 KB each, loaded on first visit |
 | Data next to the WASM (compressed) | type data 124 KB, auto-import index 9 KB (fetched after the WASM, never blocking it); docs per package on first use (fmt 8 KB; 240 KB for all 58) |
@@ -907,4 +934,4 @@ its own chunk, 1.6 KB; `keys.ts`; first paint 19.8 KB after it):
 | WASM size and cold start on phones | Lazy data, service worker cache, compression; TinyGo only if it builds go/types reliably |
 | Drift from new Go releases | Toolchain pinned in `go.mod`; regenerate data in CI; harness catches regressions |
 | Behavior differs from editors with gopls | Compare against the gopls oracle; document known gaps |
-| Playground availability, abuse | Self-host golang/playground or a rate-limited proxy; Yaegi fallback |
+| Playground availability, abuse | Self-host golang/playground or a rate-limited proxy; offline, Run says it needs the network (Yaegi measured and dropped, phase 7) |

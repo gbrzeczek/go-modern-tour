@@ -142,7 +142,13 @@ export function App() {
         if (!res.errors && res.status === 0) markPassed(key);
       }
     } catch (e) {
-      if ((e as Error).name !== "AbortError") setErrors(String(e));
+      if ((e as Error).name === "AbortError") return;
+      // fetch rejects (TypeError) when the network is down; HTTP errors don't.
+      setErrors(
+        !navigator.onLine || e instanceof TypeError
+          ? "Can't reach the Go Playground: running programs and exercise checks need a network connection. Lessons, the editor and its language features keep working offline."
+          : String(e),
+      );
     } finally {
       if (runAbort === abort) setRunning("");
     }
@@ -305,7 +311,7 @@ export function App() {
         </Show>
         <span class="spacer" />
         <Show when={!online()}>
-          <span class="offline" title="No network: lessons and the editor work from the cache; Run needs the playground">Offline</span>
+          <span class="offline" title="No network: lessons and the editor work from the cache; Run and Check need the Go Playground">Offline</span>
         </Show>
         <button class="menu-button" aria-expanded={menuOpen()} aria-label="Settings" onClick={() => setMenuOpen((o) => !o)}>
           ⚙
