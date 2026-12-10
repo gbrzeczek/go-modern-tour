@@ -698,6 +698,7 @@ Completion documentation (moved from phase 5): attach `documentation`
 packages whose doc file is already loaded, so responses stay small and no
 fetch is triggered (lsp-client has no `completionItem/resolve`). Test
 through `Server.Handle`; check the response size and latency in WASM.
+(Done, see below.)
 
 **Code splitting** (first, since it changes what the service worker caches):
 - **First paint is the main bundle alone**: Solid, the app shell, the
@@ -785,12 +786,37 @@ registered by `register.ts`):
   the edited program kept.
 - Size: main bundle +0.7 KB (18.0 KB first paint); `sw.js` 2.4 KB gzip.
 
+**Completion item documentation** (`lsplite/complete.go`, `hover.go`):
+- The first 10 items (`maxDocItems`) carry `documentation`: the **first
+  paragraph** of the Markdown hover shows, at most 500 bytes cut at a word
+  (`synopsis`; gopls also sends a synopsis by default). Same source as
+  hover (`docFor`): the user's own doc comments, and other packages' doc
+  files **only when already loaded**; a completion never waits for a fetch.
+- So that docs are usually there: `Server.DocsPrefetch` lists the doc
+  files of the packages the open documents import, plus builtin's, each
+  once; the worker calls it after every `didOpen`/`didChange` (and after
+  the type data arrives) and loads them in the background. Hover,
+  signature help and completion requests wait for loads in flight (a few
+  KB each; from the service worker cache after the first visit). Packages
+  not imported yet (auto-import items) get no docs until imported.
+- Tests through `Server.Handle`: no docs before the file loads, the
+  prefetch list (builtin, fmt; once), the first item's synopsis after
+  loading, nothing past item 10, user docs from the syntax tree; and the
+  synopsis cutting (paragraphs, words, UTF-8).
+- **Cost** (`BenchmarkComplete`, WASM under Node, didChange + completion):
+  `strings.▮` 1.36 ms with docs vs 1.52 ms without (noise), response 11.1
+  KB vs 9.0 KB; a typed prefix in a Tour-sized program 4.07 vs 3.94 ms,
+  0.9 vs 0.5 KB. Core WASM +5 KB gzip (2.33 MB).
+- Editor: CodeMirror shows the selected item's docs beside the list
+  (checked in Chromium: `fmt.Pri` → Print's first paragraph; fmt,
+  math/rand and builtin docs fetched right after the page opened).
+
 ## Budgets
 
 | Thing | Budget |
 |---|---|
 | Main JS (compressed) | ≤ 150 KB for first paint; editor extras lazy (17.3 KB after phase 7's split; editor 142 KB, vim 37 KB, LSP client 19 KB, all lazy; checked by `npm run build`) |
-| Core analysis WASM (compressed) | ≤ 2.5 MB (2.14 MB after phase 2, 2.22 MB after phase 4, 2.31 MB after phase 5; gzip -9) |
+| Core analysis WASM (compressed) | ≤ 2.5 MB (2.14 MB after phase 2, 2.22 MB after phase 4, 2.31 MB after phase 5, 2.33 MB with completion docs; gzip -9) |
 | Lesson content (compressed) | index in the main bundle (5.9 KB raw); chapters 1.6–9.4 KB each, loaded on first visit |
 | Data next to the WASM (compressed) | type data 124 KB, auto-import index 9 KB (fetched after the WASM, never blocking it); docs per package on first use (fmt 8 KB; 240 KB for all 58) |
 | Diagnostics after a keystroke | ≤ 50 ms (debounced; 2.8 ms after phase 2) |

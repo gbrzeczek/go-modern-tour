@@ -7,6 +7,7 @@ import (
 	"go/format"
 	"go/token"
 	"go/types"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -75,6 +76,34 @@ func (s *Server) DocsNeeded(msg string) string {
 	}
 	s.docsAsked[path] = true
 	return path
+}
+
+// DocsPrefetch returns the doc files worth loading in the background (they
+// aren't loaded or asked for yet): the packages the open documents import,
+// and the builtin docs. Completion items carry docs only from loaded files
+// (see complete), so the worker calls this after each edit and fetches
+// what it lists without holding up requests. Each path is listed once.
+func (s *Server) DocsPrefetch() []string {
+	if s.imp == nil {
+		return nil
+	}
+	var paths []string
+	want := func(path string) {
+		if path != "" && s.pkgDocs[path] == nil && !s.docsAsked[path] {
+			s.docsAsked[path] = true
+			paths = append(paths, path)
+		}
+	}
+	want(docindex.Builtin)
+	for uri := range s.docs {
+		if a := s.analyses[uri]; a != nil && a.Pkg != nil {
+			for _, p := range a.Pkg.Imports() {
+				want(p.Path())
+			}
+		}
+	}
+	sort.Strings(paths)
+	return paths
 }
 
 // docPath is the doc file that documents obj: its package's, builtin's for

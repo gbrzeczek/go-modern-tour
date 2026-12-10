@@ -2,7 +2,7 @@
 
 An interactive Go tutorial in the spirit of *A Tour of Go*, with a real editor:
 syntax highlighting, language-server features (diagnostics, formatting,
-completion with auto-import, signature help, hover docs, rename), vim mode, keyboard shortcuts and
+completion with docs and auto-import, signature help, hover docs, rename), vim mode, keyboard shortcuts and
 color schemes. Language intelligence runs **entirely in the browser**, as Go
 compiled to WebAssembly.
 
@@ -22,7 +22,7 @@ compiled to WebAssembly.
 | Path | What |
 |---|---|
 | `analysis/lsplite` | The language server (pure Go, unit-tested natively) |
-| `analysis/cmd/analysis` | WASM entry point exposing `lspliteSend` / `lspliteSetTypeData` / `lspliteSetImportIndex` / `lspliteDocsNeeded` / `lspliteSetDocs` / `lspliteOnNotify` |
+| `analysis/cmd/analysis` | WASM entry point exposing `lspliteSend` / `lspliteSetTypeData` / `lspliteSetImportIndex` / `lspliteDocsNeeded` / `lspliteDocsPrefetch` / `lspliteSetDocs` / `lspliteOnNotify` |
 | `analysis/cmd/gendata` | Generates the type data (stdlib + `x/tour` export data), the auto-import index and the per-package docs, loaded next to the WASM |
 | `analysis/cmd/complharness` | Completion test harness: scores lsplite's completions against gopls (`analysis/internal/complharness`) |
 | `analysis/internal/fuzzy` | gopls's fuzzy matcher (copied, BSD-3), used to filter and score completions |

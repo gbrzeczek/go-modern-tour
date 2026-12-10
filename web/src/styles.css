@@ -74,3 +74,5 @@ article nav.pager { display: flex; align-items: center; gap: 12px; margin-top: 2
 .notice { position: fixed; right: 16px; bottom: 16px; z-index: 20; display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 32px); padding: 8px 10px 8px 14px; background: var(--panel); border: 1px solid var(--accent); border-radius: 8px; box-shadow: 0 4px 16px rgb(0 0 0 / .35); }
 .notice .close { border: none; padding: 2px 6px; }
 .offline { color: var(--error); border: 1px solid var(--error); border-radius: 6px; padding: 0 8px; font-size: .85em; }
+.cm-completionInfo.cm-completionInfo { padding: 4px 10px; }
+.cm-completionInfo .cm-lsp-documentation { font-family: system-ui, sans-serif; max-height: 40vh; }

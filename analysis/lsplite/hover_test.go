@@ -298,3 +298,79 @@ func BenchmarkHover(b *testing.B) {
 		}
 	})
 }
+
+// TestCompletionDocs: the first items carry the first paragraph of their
+// docs, but only from doc files already loaded; DocsPrefetch lists the
+// imported packages' files to load in the background.
+func TestCompletionDocs(t *testing.T) {
+	text, pos := cut(t, "package main\n\nimport \"fmt\"\n\n// greet says hello.\n//\n// More detail.\nfunc greet() {}\n\nfunc main() {\n\tfmt.Pri|\n\tgre\n}\n")
+	s := openServer(t, text)
+	var list CompletionList
+	call(t, s, "textDocument/completion", pos, nil, &list)
+	if len(list.Items) == 0 {
+		t.Fatal("no items")
+	}
+	for _, it := range list.Items {
+		if it.Documentation != nil {
+			t.Fatalf("%s has docs before fmt's doc file is loaded: %+v", it.Label, it.Documentation)
+		}
+	}
+	if got := s.DocsPrefetch(); strings.Join(got, ",") != "builtin,fmt" {
+		t.Fatalf("DocsPrefetch = %q, want builtin and fmt", got)
+	}
+	if got := s.DocsPrefetch(); len(got) != 0 {
+		t.Errorf("DocsPrefetch listed %q again", got)
+	}
+	for _, path := range []string{"fmt", docindex.Builtin} {
+		if err := s.SetDocs(testDocs[docindex.FileName(path)]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw := call(t, s, "textDocument/completion", pos, nil, &list)
+	withDocs := 0
+	for i, it := range list.Items {
+		if it.Documentation == nil {
+			continue
+		}
+		withDocs++
+		if i >= maxDocItems {
+			t.Errorf("item %d (%s) has docs", i, it.Label)
+		}
+		if it.Documentation.Kind != "markdown" || strings.Contains(it.Documentation.Value, "\n\n") || len(it.Documentation.Value) > maxDocLen+4 {
+			t.Errorf("%s: not a short synopsis: %q", it.Label, it.Documentation.Value)
+		}
+	}
+	if list.Items[0].Label != "Print" || list.Items[0].Documentation == nil ||
+		!strings.HasPrefix(list.Items[0].Documentation.Value, "Print formats using the default formats") {
+		t.Errorf("first item: %+v", list.Items[0])
+	}
+	if withDocs < 3 {
+		t.Errorf("only %d items with docs", withDocs)
+	}
+	if len(raw) > 16000 {
+		t.Errorf("response is %d bytes", len(raw))
+	}
+
+	// The user's own function: its doc comment's first paragraph.
+	text, pos = cut(t, "package main\n\n// greet says hello.\n//\n// More detail.\nfunc greet() {}\n\nfunc main() {\n\tgre|\n}\n")
+	s = openServer(t, text)
+	call(t, s, "textDocument/completion", pos, nil, &list)
+	if len(list.Items) == 0 || list.Items[0].Label != "greet" || list.Items[0].Documentation == nil || list.Items[0].Documentation.Value != "greet says hello." {
+		t.Errorf("user docs: %+v", list.Items)
+	}
+}
+
+func TestSynopsis(t *testing.T) {
+	long := strings.Repeat("word ", 200)
+	for _, c := range []struct{ in, want string }{
+		{"", ""},
+		{"One.\n\nTwo.", "One."},
+		{"  Line one\nline two.\n", "Line one\nline two."},
+		{long, strings.TrimSpace(long[:maxDocLen-1]) + " …"},
+		{strings.Repeat("é", 400), strings.Repeat("é", maxDocLen/2) + " …"},
+	} {
+		if got := synopsis(c.in); got != c.want {
+			t.Errorf("synopsis(%.20q) = %.40q…, want %.40q…", c.in, got, c.want)
+		}
+	}
+}

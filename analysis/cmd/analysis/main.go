@@ -13,6 +13,7 @@
 package main
 
 import (
+	"strings"
 	"syscall/js"
 
 	"go-modernized-tour/analysis/lsplite"
@@ -45,6 +46,9 @@ func main() {
 	}))
 	js.Global().Set("lspliteDocsNeeded", js.FuncOf(func(_ js.Value, args []js.Value) any {
 		return srv.DocsNeeded(args[0].String())
+	}))
+	js.Global().Set("lspliteDocsPrefetch", js.FuncOf(func(_ js.Value, _ []js.Value) any {
+		return strings.Join(srv.DocsPrefetch(), "\n")
 	}))
 	js.Global().Set("lspliteSetDocs", js.FuncOf(func(_ js.Value, args []js.Value) any {
 		data := make([]byte, args[0].Get("length").Int())

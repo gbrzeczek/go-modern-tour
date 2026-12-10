@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"go-modernized-tour/analysis/docindex"
 	"go-modernized-tour/analysis/importindex"
 )
 
@@ -192,10 +193,16 @@ func BenchmarkComplete(b *testing.B) {
 		b.Fatal(err)
 	}
 	prefix := strings.Replace(string(tour), "\tpic.Show(Pic)\n", "\tpic.Show(Pic)\n\tfmt.Println(Va|)\n", 1)
-	for _, bc := range []struct{ name, src, want string }{
-		{"selector", "package main\n\nimport (\n\t\"fmt\"\n\t\"strings\"\n)\n\nfunc main() {\n\tfor _, w := range strings.Fields(\"a b\") {\n\t\tfmt.Println(strings.|\n\t}\n}\n", `"Fields"`},
-		{"prefix", prefix, `"label"`},
-		{"unimported", "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tfmt.Println(strings.ToU|\n}\n", `"ToUpper"`},
+	selector := "package main\n\nimport (\n\t\"fmt\"\n\t\"strings\"\n)\n\nfunc main() {\n\tfor _, w := range strings.Fields(\"a b\") {\n\t\tfmt.Println(strings.|\n\t}\n}\n"
+	for _, bc := range []struct {
+		name, src, want string
+		docs            bool // with the imported packages' doc files loaded (completion docs)
+	}{
+		{"selector", selector, `"Fields"`, false},
+		{"selector+docs", selector, `"documentation"`, true},
+		{"prefix", prefix, `"label"`, false},
+		{"prefix+docs", prefix, `"documentation"`, true},
+		{"unimported", "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tfmt.Println(strings.ToU|\n}\n", `"ToUpper"`, false},
 	} {
 		b.Run(bc.name, func(b *testing.B) {
 			data, err := os.ReadFile("../../web/src/lsp/typedata.bin")
@@ -222,7 +229,19 @@ func BenchmarkComplete(b *testing.B) {
 			pos := PositionOf(text, cursor)
 			req := fmt.Sprintf(`{"jsonrpc":"2.0","id":2,"method":"textDocument/completion","params":{"textDocument":{"uri":"file:///main.go"},"position":{"line":%d,"character":%d}}}`, pos.Line, pos.Character)
 			s.Handle(string(change))
-			if r := s.Handle(req); !strings.Contains(r, bc.want) {
+			if bc.docs {
+				for _, path := range s.DocsPrefetch() {
+					d, err := os.ReadFile("../../web/src/lsp/docs/" + docindex.FileName(path))
+					if err != nil {
+						b.Fatal(err)
+					}
+					if err := s.SetDocs(d); err != nil {
+						b.Fatal(err)
+					}
+				}
+			}
+			r := s.Handle(req)
+			if !strings.Contains(r, bc.want) {
 				b.Fatalf("unexpected response %s", r)
 			}
 			b.ResetTimer()
@@ -230,6 +249,7 @@ func BenchmarkComplete(b *testing.B) {
 				s.Handle(string(change))
 				s.Handle(req)
 			}
+			b.ReportMetric(float64(len(r)), "resp-bytes")
 		})
 	}
 }

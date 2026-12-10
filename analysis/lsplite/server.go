@@ -285,13 +285,14 @@ type CompletionList struct {
 }
 
 type CompletionItem struct {
-	Label               string     `json:"label"`
-	Kind                int        `json:"kind,omitempty"`
-	Detail              string     `json:"detail,omitempty"`
-	SortText            string     `json:"sortText,omitempty"`
-	InsertText          string     `json:"insertText,omitempty"`
-	InsertTextFormat    int        `json:"insertTextFormat,omitempty"` // 2: snippet
-	AdditionalTextEdits []TextEdit `json:"additionalTextEdits,omitempty"`
+	Label               string         `json:"label"`
+	Kind                int            `json:"kind,omitempty"`
+	Detail              string         `json:"detail,omitempty"`
+	SortText            string         `json:"sortText,omitempty"`
+	InsertText          string         `json:"insertText,omitempty"`
+	InsertTextFormat    int            `json:"insertTextFormat,omitempty"` // 2: snippet
+	AdditionalTextEdits []TextEdit     `json:"additionalTextEdits,omitempty"`
+	Documentation       *MarkupContent `json:"documentation,omitempty"`
 }
 
 const snippetFormat = 2
@@ -300,5 +301,12 @@ const snippetFormat = 2
 // measured by internal/complharness.
 func (s *Server) complete(uri string, pos Position) CompletionList {
 	src := s.docs[uri]
-	return CompletionList{Items: Complete(src, OffsetOf(src, pos), s.importer(), s.analyses[uri], CompletionOptions{Snippets: s.snippets, Imports: s.index})}
+	return CompletionList{Items: Complete(src, OffsetOf(src, pos), s.importer(), s.analyses[uri], CompletionOptions{
+		Snippets: s.snippets,
+		Imports:  s.index,
+		// Only docs already loaded (no fetch for a completion: lsp-client
+		// has no completionItem/resolve, and the list must come at once).
+		// DocsPrefetch loads the imported packages' files in the background.
+		Docs: s.docFor,
+	})}
 }

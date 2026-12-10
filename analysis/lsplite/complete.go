@@ -76,6 +76,37 @@ const maxSearched = 20000
 type CompletionOptions struct {
 	Snippets bool               // complete calls as name(|) when the client supports snippets
 	Imports  *importindex.Index // offer members of packages not imported yet (nil: don't)
+	// Docs returns an object's Markdown documentation, or "" (nil: none).
+	// The first maxDocItems items get its first paragraph.
+	Docs func(*Analysis, types.Object) string
+}
+
+// maxDocItems is how many items (best first) carry documentation: the
+// editor shows the docs of the selected item, which is nearly always one
+// of the first few, and every doc adds to the response.
+const maxDocItems = 10
+
+// maxDocLen caps one item's documentation (bytes, cut at a word).
+const maxDocLen = 500
+
+// synopsis is the first paragraph of Markdown documentation, at most
+// maxDocLen bytes: gopls also sends a synopsis rather than the whole doc.
+func synopsis(md string) string {
+	md = strings.TrimSpace(md)
+	if i := strings.Index(md, "\n\n"); i >= 0 {
+		md = md[:i]
+	}
+	if len(md) > maxDocLen {
+		cut := strings.LastIndexAny(md[:maxDocLen], " \n")
+		if cut < maxDocLen/2 {
+			cut = maxDocLen
+			for cut > 0 && !utf8.RuneStart(md[cut]) {
+				cut--
+			}
+		}
+		md = strings.TrimRight(md[:cut], " \n") + " …"
+	}
+	return md
 }
 
 // completer holds the state of one completion request.
@@ -254,6 +285,11 @@ func Complete(src string, off int, imp types.Importer, last *Analysis, opts Comp
 				if args, ok := callArgs(cand.obj); ok {
 					item.InsertText, item.InsertTextFormat = cand.label+args, snippetFormat
 				}
+			}
+		}
+		if cand.obj != nil && opts.Docs != nil && len(items) < maxDocItems {
+			if d := synopsis(opts.Docs(a, cand.obj)); d != "" {
+				item.Documentation = &MarkupContent{Kind: "markdown", Value: d}
 			}
 		}
 		items = append(items, item)
