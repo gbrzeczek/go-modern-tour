@@ -2,7 +2,7 @@
 
 An interactive Go tutorial in the spirit of *A Tour of Go*, with a real editor:
 syntax highlighting, language-server features (diagnostics, formatting,
-completion with auto-import, signature help, and soon hover and rename), vim mode, keyboard shortcuts and
+completion with auto-import, signature help, hover docs, and soon rename), vim mode, keyboard shortcuts and
 color schemes. Language intelligence runs **entirely in the browser**, as Go
 compiled to WebAssembly.
 
@@ -22,8 +22,8 @@ compiled to WebAssembly.
 | Path | What |
 |---|---|
 | `analysis/lsplite` | The language server (pure Go, unit-tested natively) |
-| `analysis/cmd/analysis` | WASM entry point exposing `lspliteSend` / `lspliteSetTypeData` / `lspliteSetImportIndex` / `lspliteOnNotify` |
-| `analysis/cmd/gendata` | Generates the type data (stdlib + `x/tour` export data) and the auto-import index, loaded next to the WASM |
+| `analysis/cmd/analysis` | WASM entry point exposing `lspliteSend` / `lspliteSetTypeData` / `lspliteSetImportIndex` / `lspliteDocsNeeded` / `lspliteSetDocs` / `lspliteOnNotify` |
+| `analysis/cmd/gendata` | Generates the type data (stdlib + `x/tour` export data), the auto-import index and the per-package docs, loaded next to the WASM |
 | `analysis/cmd/complharness` | Completion test harness: scores lsplite's completions against gopls (`analysis/internal/complharness`) |
 | `analysis/internal/fuzzy` | gopls's fuzzy matcher (copied, BSD-3), used to filter and score completions |
 | `web/src/lsp` | Worker that hosts the WASM + postMessage transport for the LSP client |
@@ -65,7 +65,7 @@ See [docs/PLAN.md](docs/PLAN.md) for the full implementation plan. In short:
 2. **Type checking** (done): stdlib + `x/tour` type data, compiler-identical errors, remove-unused-import fix.
 3. **Completion test harness** (done): generated mid-edit cases, gopls as the reference.
 4. **Completion** (done): scope-aware, expected-type ranking, mid-edit recovery, deep completion, call snippets, keywords; at or above gopls on the harness.
-5. **Signature help, auto-import, hover docs, rename** (in progress: signature help and auto-import done).
+5. **Signature help, auto-import, hover docs, rename** (in progress: all but rename done).
 6. **Content pipeline** for the BSD-licensed Tour of Go lessons.
 7. **Offline and polish**: service worker, Yaegi fallback, IndexedDB progress.
 
@@ -73,6 +73,8 @@ Contributors and coding agents: see [AGENTS.md](AGENTS.md).
 
 ## Third-party code
 
+- Hover and signature-help docs are generated from the Go standard library's
+  and `golang.org/x/tour`'s doc comments (BSD-3-Clause, © The Go Authors).
 - `analysis/internal/fuzzy` is copied unchanged from
   `golang.org/x/tools/gopls/internal/fuzzy` (gopls v0.20.0), BSD-3-Clause,
   © The Go Authors; its license is in that directory. lsplite's completion

@@ -370,7 +370,46 @@ What landed:
     `fmt.Pri▮` when the file has no imports left. Other kinds are unchanged.
   - **Cost** (WASM): 0.75 ms per didChange + completion for `strings.ToU▮`
     unimported; the first `rand.▮` of a session, which decodes three
-    packages, 2.6 ms. Core WASM 2.29 MB compressed.
+    packages, 2.6 ms.
+- **Hover** (`lsplite/hover.go`, `docindex/`, `textDocument/hover`):
+  - **Code**: the object under the cursor as Go: `types.ObjectString` with
+    other packages qualified by name (`func fmt.Println(a ...any) (n int,
+    err error)`, `func (*strings.Builder) WriteString(s string) (int,
+    error)`, `field Method string`, constants with their value); types as
+    a gofmt-formatted declaration followed by their methods (at most 30),
+    other packages' structs without their unexported fields ("// contains
+    filtered or unexported fields", as in gopls); builtins with the
+    signatures of the `builtin` package's docs; packages (also on the
+    import path) as `package fmt // import "fmt"`.
+  - **Docs of other packages**: `cmd/gendata` renders every exported
+    object's doc comment (functions, types, methods, fields, interface
+    methods, variables, constants, the package itself) to Markdown with
+    `go/doc/comment`, doc links becoming pkg.go.dev links, and keys it by
+    `golang.org/x/tools/go/types/objectpath`. The keys are computed on the
+    same source-checked `types.Package` that is exported (the type data
+    comes out byte-identical to loading from compiler export data), and a
+    test resolves every key in the decoded type data. `builtin` and
+    `unsafe` are keyed by name. One file per package
+    (`web/src/lsp/docs/<path>.json`, 58 files, 927 KB raw, 240 KB gzipped
+    in all; fmt 7.9 KB, strings 4.1 KB, net/http 33 KB gzipped).
+  - **Loaded on demand**: before handing a message to the server the
+    worker asks `lspliteDocsNeeded(msg)` which package's file the request
+    needs (hover: the object's package; signature help: the called
+    function's); it fetches that file once, installs it with
+    `lspliteSetDocs`, then handles the message. Messages are queued, so
+    order is kept. Until a file arrives (or if it is missing) hover shows
+    the code without docs.
+  - **The user's own code**: the doc comment from the syntax tree (a
+    declaration's, a field's or spec's line comment, a group's doc),
+    rendered the same way; links to imported packages point to
+    pkg.go.dev, links to the user's names stay text (only exported names
+    are doc links, per the doc comment syntax).
+  - A "`fmt.Println` on pkg.go.dev" link closes hovers of exported objects
+    of other packages (`#Type.Method` / `#Type.Field` anchors from the
+    objectpath). Signature help shows the same docs.
+  - **Cost** (WASM): 0.19 ms per hover, 2.6 ms with the didChange before it
+    (Tour-sized program). `go/doc/comment`, `go/format` and objectpath are
+    now in the core WASM.
 
 ### Phase 6: Content pipeline
 Convert the Tour `.article` / present files into lesson JSON at build time;
@@ -388,7 +427,7 @@ code splitting (main bundle is currently 216 KB compressed).
 |---|---|
 | Main JS (compressed) | ≤ 150 KB for first paint; editor extras lazy |
 | Core analysis WASM (compressed) | ≤ 2.5 MB (2.14 MB after phase 2, 2.22 MB after phase 4) |
-| Data next to the WASM (compressed) | type data 124 KB, auto-import index 9 KB (phase 5); fetched after the WASM, never blocking it |
+| Data next to the WASM (compressed) | type data 124 KB, auto-import index 9 KB (fetched after the WASM, never blocking it); docs per package on first use (fmt 8 KB; 240 KB for all 58) |
 | Diagnostics after a keystroke | ≤ 50 ms (debounced; 2.8 ms after phase 2) |
 | Completion response | ≤ 30 ms p95 (≈ 1–3 ms in WASM after phase 4) |
 | Editor usable while WASM loads | always: highlighting and vim never wait for the worker |

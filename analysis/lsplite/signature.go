@@ -38,55 +38,16 @@ type MarkupContent struct {
 // off of src, or nil when the cursor is not inside a call's parentheses.
 // docs, if non-nil, supplies documentation for the called object.
 func SignatureHelpAt(src string, off int, imp types.Importer, last *Analysis, docs func(*Analysis, types.Object) string) *SignatureHelp {
-	if imp == nil {
-		return nil
-	}
-	off = min(max(off, 0), len(src))
-	// Mid-edit recovery: close the brackets the unfinished line left open
-	// (f(a, | → f(a, )). The text before the cursor is unchanged.
-	text := repairLine(src, off, off)
-	a := last
-	if a == nil || a.Src != text || a.Info == nil {
-		a = Check(text, imp)
-	}
-	if a.File == nil || a.Info == nil {
-		return nil
-	}
-	tf := a.Fset.File(a.File.Pos())
-	if tf == nil {
-		return nil
-	}
-	pos := tf.Pos(off)
-	path, _ := astutil.PathEnclosingInterval(a.File, pos, pos)
-	var call *ast.CallExpr
-	for _, n := range path {
-		if c, ok := n.(*ast.CallExpr); ok && c.Lparen < pos && (pos <= c.Rparen || !c.Rparen.IsValid()) {
-			call = c
-			break
-		}
-		if _, ok := n.(*ast.FuncLit); ok {
-			break // inside a function literal's body: not in the outer call's arguments
-		}
-	}
+	a, call, obj := callAt(src, off, imp, last)
 	if call == nil {
 		return nil
 	}
+	pos := a.Fset.File(a.File.Pos()).Pos(off)
+	text := a.Src
 	var label string
 	var params []string // each "name type", as in the label
 	var variadic bool
 	paramsAt := 0 // where the parameters start in label
-	var obj types.Object
-	fun := ast.Unparen(call.Fun)
-	switch f := fun.(type) {
-	case *ast.Ident:
-		obj = a.Info.Uses[f]
-	case *ast.SelectorExpr:
-		obj = a.Info.Uses[f.Sel]
-	case *ast.IndexExpr: // f[T](...)
-		obj = usedObject(a.Info, f.X)
-	case *ast.IndexListExpr:
-		obj = usedObject(a.Info, f.X)
-	}
 	if b, ok := obj.(*types.Builtin); ok {
 		sig, ok := builtinSignatures[b.Name()]
 		if !ok || b.Pkg() != nil {
@@ -146,6 +107,58 @@ func SignatureHelpAt(src string, off int, imp types.Importer, last *Analysis, do
 		}
 	}
 	return &SignatureHelp{Signatures: []SignatureInformation{info}, ActiveParameter: active}
+}
+
+// callAt finds the innermost call whose parentheses hold byte offset off of
+// src, and the function object it calls (nil for a function value without
+// one, e.g. a call of a func literal). The text is repaired as for
+// completion when the line is unfinished.
+func callAt(src string, off int, imp types.Importer, last *Analysis) (*Analysis, *ast.CallExpr, types.Object) {
+	if imp == nil {
+		return nil, nil, nil
+	}
+	off = min(max(off, 0), len(src))
+	// Mid-edit recovery: close the brackets the unfinished line left open
+	// (f(a, | → f(a, )). The text before the cursor is unchanged.
+	text := repairLine(src, off, off)
+	a := last
+	if a == nil || a.Src != text || a.Info == nil {
+		a = Check(text, imp)
+	}
+	if a.File == nil || a.Info == nil {
+		return nil, nil, nil
+	}
+	tf := a.Fset.File(a.File.Pos())
+	if tf == nil {
+		return nil, nil, nil
+	}
+	pos := tf.Pos(off)
+	path, _ := astutil.PathEnclosingInterval(a.File, pos, pos)
+	var call *ast.CallExpr
+	for _, n := range path {
+		if c, ok := n.(*ast.CallExpr); ok && c.Lparen < pos && (pos <= c.Rparen || !c.Rparen.IsValid()) {
+			call = c
+			break
+		}
+		if _, ok := n.(*ast.FuncLit); ok {
+			break // inside a function literal's body: not in the outer call's arguments
+		}
+	}
+	if call == nil {
+		return nil, nil, nil
+	}
+	var obj types.Object
+	switch f := ast.Unparen(call.Fun).(type) {
+	case *ast.Ident:
+		obj = a.Info.Uses[f]
+	case *ast.SelectorExpr:
+		obj = a.Info.Uses[f.Sel]
+	case *ast.IndexExpr: // f[T](...)
+		obj = usedObject(a.Info, f.X)
+	case *ast.IndexListExpr:
+		obj = usedObject(a.Info, f.X)
+	}
+	return a, call, obj
 }
 
 func usedObject(info *types.Info, e ast.Expr) types.Object {
@@ -269,5 +282,5 @@ func utf16Len(s string) int { return len(utf16.Encode([]rune(s))) }
 // signatureHelp serves textDocument/signatureHelp.
 func (s *Server) signatureHelp(uri string, pos Position) *SignatureHelp {
 	src := s.docs[uri]
-	return SignatureHelpAt(src, OffsetOf(src, pos), s.importer(), s.analyses[uri], nil)
+	return SignatureHelpAt(src, OffsetOf(src, pos), s.importer(), s.analyses[uri], s.docFor)
 }

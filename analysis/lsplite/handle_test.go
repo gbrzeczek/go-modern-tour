@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"go-modernized-tour/analysis/docindex"
 )
 
 // openServer starts a server with type data and snippet support and opens
@@ -47,6 +49,14 @@ func call(t *testing.T, s *Server, method string, pos Position, extra map[string
 		params[k] = v
 	}
 	msg, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 7, "method": method, "params": params})
+	// As the worker does: load the doc file the request needs first.
+	if path := s.DocsNeeded(string(msg)); path != "" {
+		if d, ok := testDocs[docindex.FileName(path)]; ok {
+			if err := s.SetDocs(d); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	r := s.Handle(string(msg))
 	var resp struct {
 		Result json.RawMessage `json:"result"`

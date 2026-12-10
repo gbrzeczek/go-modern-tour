@@ -18,6 +18,7 @@ import (
 	"golang.org/x/tools/go/gcexportdata"
 	"golang.org/x/tools/go/packages"
 
+	"go-modernized-tour/analysis/docindex"
 	"go-modernized-tour/analysis/importindex"
 	"go-modernized-tour/analysis/typedata"
 )
@@ -50,53 +51,105 @@ var Target = []string{"GOOS=linux", "GOARCH=amd64", "CGO_ENABLED=0"}
 // Generate type-checks pkgs from source and returns the encoded archive.
 // dir is a directory inside a module that requires golang.org/x/tour.
 func Generate(dir string, pkgs []string) ([]byte, error) {
-	archive, _, err := GenerateWithIndex(dir, pkgs)
-	return archive, err
+	out, err := GenerateAll(dir, pkgs)
+	if err != nil {
+		return nil, err
+	}
+	return out.Archive, nil
 }
 
 // GenerateWithIndex returns the type-data archive and the auto-import index
 // (package importindex) of pkgs.
 func GenerateWithIndex(dir string, pkgs []string) (archive, index []byte, err error) {
+	out, err := GenerateAll(dir, pkgs)
+	if err != nil {
+		return nil, nil, err
+	}
+	return out.Archive, out.Imports, nil
+}
+
+// Output is everything generated for the browser.
+type Output struct {
+	Archive []byte            // type data (package typedata)
+	Imports []byte            // auto-import index (package importindex)
+	Docs    map[string][]byte // doc files by file name (package docindex)
+}
+
+// GenerateAll type-checks pkgs from source and returns the type data, the
+// auto-import index and the docs. The docs are keyed by objectpaths of the
+// very types.Package that is exported, so they agree with the decoded type
+// data in the browser.
+func GenerateAll(dir string, pkgs []string) (*Output, error) {
 	cfg := &packages.Config{
-		Mode: packages.NeedName | packages.NeedTypes | packages.NeedImports | packages.NeedDeps,
-		Dir:  dir,
-		Env:  append(os.Environ(), Target...),
+		Mode: packages.NeedName | packages.NeedTypes | packages.NeedImports | packages.NeedDeps |
+			packages.NeedSyntax | packages.NeedTypesInfo,
+		Dir: dir,
+		Env: append(os.Environ(), Target...),
 	}
 	loaded, err := packages.Load(cfg, pkgs...)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if n := packages.PrintErrors(loaded); n > 0 {
-		return nil, nil, fmt.Errorf("gendata: %d errors loading packages", n)
+		return nil, fmt.Errorf("gendata: %d errors loading packages", n)
 	}
 	uses, err := ImportCounts()
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
+	result := &Output{Docs: map[string][]byte{}}
 	out := map[string][]byte{}
 	var entries []*importindex.Package
+	addDocs := func(d *docindex.Package) error {
+		b, err := docindex.Write(d)
+		result.Docs[docindex.FileName(d.Path)] = b
+		return err
+	}
 	for _, p := range loaded {
 		if p.Types == nil {
-			return nil, nil, fmt.Errorf("gendata: no type information for %s", p.PkgPath)
+			return nil, fmt.Errorf("gendata: no type information for %s", p.PkgPath)
 		}
 		entries = append(entries, importindex.Build(p.Types, uses[p.PkgPath]))
-		var buf bytes.Buffer
 		if p.PkgPath == "unsafe" {
 			// types.Unsafe is built in; the importer handles it directly.
+			// Its docs are keyed by name, like builtin's.
+			d, err := docsByName("unsafe")
+			if err != nil {
+				return nil, err
+			}
+			if err := addDocs(d); err != nil {
+				return nil, err
+			}
 			continue
 		}
+		var buf bytes.Buffer
 		if err := gcexportdata.Write(&buf, token.NewFileSet(), p.Types); err != nil {
-			return nil, nil, fmt.Errorf("gendata: export %s: %v", p.PkgPath, err)
+			return nil, fmt.Errorf("gendata: export %s: %v", p.PkgPath, err)
 		}
 		out[p.PkgPath] = buf.Bytes()
+		d, err := packageDocs(p)
+		if err != nil {
+			return nil, err
+		}
+		if err := addDocs(d); err != nil {
+			return nil, err
+		}
+	}
+	d, err := docsByName(docindex.Builtin)
+	if err != nil {
+		return nil, err
+	}
+	if err := addDocs(d); err != nil {
+		return nil, err
 	}
 	var buf bytes.Buffer
 	if err := typedata.Write(&buf, out); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	index, err = importindex.Write(entries)
-	return buf.Bytes(), index, err
+	result.Archive = buf.Bytes()
+	result.Imports, err = importindex.Write(entries)
+	return result, err
 }
 
 // ImportCounts counts, for every import path, the Go files of the

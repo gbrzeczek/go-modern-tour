@@ -2,6 +2,7 @@ GOROOT := $(shell go env GOROOT)
 WASM_OUT := web/src/lsp/analysis.wasm
 TYPEDATA_OUT := web/src/lsp/typedata.bin
 IMPORTS_OUT := web/src/lsp/imports.json
+DOCS_OUT := web/src/lsp/docs
 GOPLS_VERSION := v0.20.0
 GOPLS := $(shell go env GOPATH)/bin/gopls
 
@@ -11,10 +12,10 @@ setup: ## install JS deps and build the WASM language server
 	cd web && npm ci
 	$(MAKE) wasm
 
-wasm: ## build the Go language server to WebAssembly, plus its type data and auto-import index
+wasm: ## build the Go language server to WebAssembly, plus its type data, auto-import index and docs
 	cp "$(GOROOT)/lib/wasm/wasm_exec.js" web/src/lsp/wasm_exec.js
 	cd analysis && GOOS=js GOARCH=wasm go build -trimpath -ldflags="-s -w" -o ../$(WASM_OUT) ./cmd/analysis
-	cd analysis && go run ./cmd/gendata -o ../$(TYPEDATA_OUT) -imports ../$(IMPORTS_OUT)
+	cd analysis && go run ./cmd/gendata -o ../$(TYPEDATA_OUT) -imports ../$(IMPORTS_OUT) -docs ../$(DOCS_OUT)
 
 dev: wasm ## run the dev server (http://localhost:5173)
 	cd web && npm run dev
@@ -44,4 +45,4 @@ harness-full: wasm gopls ## completion harness with live gopls (+ the real Tour 
 check: test build
 
 clean:
-	rm -rf web/dist $(WASM_OUT) $(TYPEDATA_OUT) $(IMPORTS_OUT) web/src/lsp/wasm_exec.js
+	rm -rf web/dist $(WASM_OUT) $(TYPEDATA_OUT) $(IMPORTS_OUT) $(DOCS_OUT) web/src/lsp/wasm_exec.js

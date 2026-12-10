@@ -18,14 +18,20 @@ var (
 	archiveOnce sync.Once
 	archive     []byte
 	archiveErr  error
-	importIndex []byte // the auto-import index, generated with archive
+	importIndex []byte            // the auto-import index, generated with archive
+	testDocs    map[string][]byte // doc files by name, generated with archive
 )
 
 // testImporter returns an importer over freshly generated type data, so tests
 // never depend on a stale build output.
 func testImporter(t *testing.T) *Importer {
 	t.Helper()
-	archiveOnce.Do(func() { archive, importIndex, archiveErr = gendata.GenerateWithIndex(".", gendata.Packages) })
+	archiveOnce.Do(func() {
+		var o *gendata.Output
+		if o, archiveErr = gendata.GenerateAll(".", gendata.Packages); archiveErr == nil {
+			archive, importIndex, testDocs = o.Archive, o.Imports, o.Docs
+		}
+	})
 	if archiveErr != nil {
 		t.Fatalf("generating type data: %v", archiveErr)
 	}

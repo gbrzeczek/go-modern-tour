@@ -8,22 +8,26 @@ import (
 	"go/format"
 	"go/types"
 
+	"go-modernized-tour/analysis/docindex"
 	"go-modernized-tour/analysis/importindex"
 )
 
 // Server holds the open documents. It is not safe for concurrent use; the
 // worker processes one message at a time.
 type Server struct {
-	docs     map[string]string
-	analyses map[string]*Analysis // latest check of each open document
-	imp      *Importer            // nil until type data is loaded
-	index    *importindex.Index   // auto-import index, nil until loaded
-	notify   func(msg string)     // server -> client messages
-	snippets bool                 // the client supports snippet completions
+	docs      map[string]string
+	analyses  map[string]*Analysis         // latest check of each open document
+	imp       *Importer                    // nil until type data is loaded
+	index     *importindex.Index           // auto-import index, nil until loaded
+	pkgDocs   map[string]*docindex.Package // docs by package path, loaded on demand (DocsNeeded)
+	docsAsked map[string]bool
+	notify    func(msg string) // server -> client messages
+	snippets  bool             // the client supports snippet completions
 }
 
 func New(notify func(msg string)) *Server {
-	return &Server{docs: map[string]string{}, analyses: map[string]*Analysis{}, notify: notify}
+	return &Server{docs: map[string]string{}, analyses: map[string]*Analysis{}, notify: notify,
+		pkgDocs: map[string]*docindex.Package{}, docsAsked: map[string]bool{}}
 }
 
 // SetTypeData installs the type-data archive (see package typedata) and
@@ -100,6 +104,7 @@ func (s *Server) Handle(msg string) string {
 				"codeActionProvider":         map[string]any{"codeActionKinds": []string{"quickfix"}},
 				"completionProvider":         map[string]any{"triggerCharacters": []string{"."}},
 				"signatureHelpProvider":      map[string]any{"triggerCharacters": []string{"(", ","}},
+				"hoverProvider":              true,
 				"positionEncoding":           "utf-16",
 			},
 			"serverInfo": map[string]any{"name": "lsplite", "version": "0.0.1"},
@@ -160,6 +165,13 @@ func (s *Server) Handle(msg string) string {
 		}
 		json.Unmarshal(req.Params, &p)
 		return s.reply(req.ID, s.complete(p.TextDocument.URI, p.Position), nil)
+	case "textDocument/hover":
+		var p struct {
+			TextDocument textDocumentItem `json:"textDocument"`
+			Position     Position         `json:"position"`
+		}
+		json.Unmarshal(req.Params, &p)
+		return s.reply(req.ID, s.hover(p.TextDocument.URI, p.Position), nil)
 	case "textDocument/signatureHelp":
 		var p struct {
 			TextDocument textDocumentItem `json:"textDocument"`

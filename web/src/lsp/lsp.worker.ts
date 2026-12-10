@@ -5,12 +5,18 @@ import wasmURL from "./analysis.wasm?url";
 import typeDataURL from "./typedata.bin?url"; // written by `make wasm` (analysis/cmd/gendata)
 import importsURL from "./imports.json?url"; // auto-import index, also from gendata
 
+// One doc file per package (also from gendata), fetched the first time a
+// request needs it: see Server.DocsNeeded.
+const docURLs = import.meta.glob<string>("./docs/*.json", { query: "?url", import: "default", eager: true });
+
 declare const Go: new () => { importObject: WebAssembly.Imports; run(i: WebAssembly.Instance): Promise<void> };
 type G = typeof globalThis & {
   lspliteSend?: (msg: string) => string;
   lspliteOnNotify?: (msg: string) => void;
   lspliteSetTypeData?: (data: Uint8Array) => string;
   lspliteSetImportIndex?: (data: Uint8Array) => string;
+  lspliteDocsNeeded?: (msg: string) => string;
+  lspliteSetDocs?: (data: Uint8Array) => string;
   lspliteReady?: () => void;
 };
 const g = globalThis as G;
@@ -21,6 +27,25 @@ let ready = false;
 function handle(msg: string) {
   const reply = g.lspliteSend!(msg);
   if (reply) postMessage(reply);
+}
+
+// Messages are handled in order; one that needs a package's docs waits for
+// its file (a few KB, fetched once) and the messages after it wait too.
+let queue = Promise.resolve();
+function enqueue(msg: string) {
+  queue = queue.then(async () => {
+    const path = g.lspliteDocsNeeded!(msg);
+    const url = path && docURLs[`./docs/${path.replaceAll("/", "_")}.json`];
+    if (url) {
+      try {
+        const err = g.lspliteSetDocs!(new Uint8Array(await fetchData(url, "docs")));
+        if (err) throw new Error(err);
+      } catch (e) {
+        console.error(`lsplite: docs for ${path}:`, e);
+      }
+    }
+    handle(msg);
+  });
 }
 
 g.lspliteOnNotify = (msg) => postMessage(msg);
@@ -35,7 +60,7 @@ const typeData = fetchData(typeDataURL, "type data");
 
 g.lspliteReady = () => {
   ready = true;
-  for (const m of pending.splice(0)) handle(m);
+  for (const m of pending.splice(0)) enqueue(m);
   typeData
     .then((buf) => {
       const err = g.lspliteSetTypeData!(new Uint8Array(buf));
@@ -52,7 +77,7 @@ g.lspliteReady = () => {
     .catch((e) => console.error("lsplite: auto-import disabled:", e));
 };
 
-onmessage = (e: MessageEvent<string>) => (ready ? handle(e.data) : pending.push(e.data));
+onmessage = (e: MessageEvent<string>) => (ready ? enqueue(e.data) : pending.push(e.data));
 
 const go = new Go();
 WebAssembly.instantiateStreaming(fetch(wasmURL), go.importObject).then((r) => go.run(r.instance));

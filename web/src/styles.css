@@ -22,3 +22,9 @@ kbd { border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; font-
 .output { margin: 0; padding: 10px 14px; overflow: auto; background: var(--panel); white-space: pre-wrap; }
 .output .err { color: var(--error); }
 @media (max-width: 800px) { main { grid-template-columns: 1fr; grid-template-rows: auto 1fr; } article { border-right: none; border-bottom: 1px solid var(--border); max-height: 35vh; } }
+/* Hover and signature docs from the language server (Markdown). */
+.cm-lsp-documentation { max-width: min(70ch, 90vw); max-height: 50vh; overflow: auto; }
+.cm-lsp-hover-tooltip { padding: 2px 8px; }
+.cm-lsp-documentation a { color: var(--accent); }
+.cm-lsp-documentation pre { margin: 4px 0; white-space: pre-wrap; }
+.cm-lsp-documentation p { margin: 6px 0; }
