@@ -5,7 +5,7 @@
 // the editor (from the lesson text), before the editor chunk has loaded.
 import { keyName } from "w3c-keyname";
 
-export type AppCommand = "run" | "check" | "format" | "rename" | "next" | "prev" | "toc" | "reset";
+export type AppCommand = "run" | "check" | "format" | "rename" | "next" | "prev" | "toc" | "reset" | "help";
 export type Keymap = Record<AppCommand, string[]>;
 
 export const commands: { id: AppCommand; label: string; ex?: string; editorOnly?: boolean }[] = [
@@ -17,6 +17,7 @@ export const commands: { id: AppCommand; label: string; ex?: string; editorOnly?
   { id: "prev", label: "Previous page", ex: ":prev" },
   { id: "toc", label: "Lesson list", ex: ":toc" },
   { id: "reset", label: "Reset the page's program", ex: ":reset" },
+  { id: "help", label: "Keyboard shortcuts (this sheet)", ex: ":keys" },
 ];
 
 export const defaultKeys: Keymap = {
@@ -28,11 +29,13 @@ export const defaultKeys: Keymap = {
   prev: ["Alt-ArrowLeft"],
   toc: [],
   reset: [],
+  help: [],
 };
 
 /** Fixed keys, listed on the sheet but not configurable. */
 export const fixedKeys: [string, string][] = [
-  ["Escape", "Close the lesson list"],
+  ["?", "Keyboard shortcuts (outside the editor)"],
+  ["Escape", "Close the lesson list or this sheet"],
   ["Ctrl-Space", "Complete"],
   ["Mod-Shift-Space", "Signature help"],
   ["Mod-/", "Toggle comment"],

@@ -3,7 +3,7 @@ import { chapterEntry, loadChapter, pageHash, pageIndex, pages, parsePageHash, p
 import { Toc } from "./Toc";
 import type { TourEditor } from "./editor/editor";
 import { chromeVars, palettes } from "./editor/palettes";
-import { commandFor, loadKeys, type AppCommand } from "./keys";
+import { commandFor, display, loadKeys, saveKeys, type AppCommand } from "./keys";
 import { loadProgress, markPassed, markVisited, progress, progressKey } from "./progress";
 import { registerServiceWorker } from "./sw/register";
 import { runOnPlayground, splitImages, type RunEvent } from "./runner";
@@ -39,6 +39,7 @@ const codeKey = (file: string) => `code:${file}`;
 
 const ABOUT = "#/about";
 const About = lazy(() => import("./About"));
+const Shortcuts = lazy(() => import("./Shortcuts"));
 
 // The editor and its CodeMirror dependencies are a separate chunk, fetched
 // at once but not needed for first paint (lesson text and tree); the
@@ -70,7 +71,9 @@ export function App() {
   const position = () => pageIndex(ref());
   const pageKey = () => progressKey(ref().chapter, chapterEntry(ref().chapter)!.pages[ref().n - 1]);
 
-  const [keys] = createSignal(loadKeys());
+  const [keys, setKeys] = createSignal(loadKeys());
+  const [helpOpen, setHelpOpen] = createSignal(false);
+  const keyHint = (cmd: AppCommand) => (keys()[cmd].length ? ` (${keys()[cmd].map(display).join(", ")})` : "");
   const [online, setOnline] = createSignal(navigator.onLine);
   // A message at the foot of the window (offline ready, update available).
   const [notice, setNotice] = createSignal<{ text: string; action?: { label: string; run: () => void } }>();
@@ -157,7 +160,15 @@ export function App() {
     setEditorText(p.code ?? "");
   };
 
-  const actions: Record<Exclude<AppCommand, "format" | "rename">, () => void> = { run, check, next, prev, reset, toc: toggleToc };
+  const actions: Record<Exclude<AppCommand, "format" | "rename">, () => void> = {
+    run,
+    check,
+    next,
+    prev,
+    reset,
+    toc: toggleToc,
+    help: () => setHelpOpen((o) => !o),
+  };
 
   onMount(() => {
     loadProgress();
@@ -195,7 +206,8 @@ export function App() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && tocOpen()) return setTocOpen(false);
       const t = e.target as HTMLElement;
-      if (e.defaultPrevented || t.closest?.(".cm-editor, input, select, textarea")) return;
+      if (e.defaultPrevented || helpOpen() || t.closest?.(".cm-editor, input, select, textarea")) return;
+      if (e.key === "?" && !e.ctrlKey && !e.metaKey && !e.altKey) return (e.preventDefault(), setHelpOpen(true));
       const cmd = commandFor(keys(), e);
       if (cmd && cmd !== "format" && cmd !== "rename") (e.preventDefault(), actions[cmd]());
     };
@@ -235,6 +247,7 @@ export function App() {
     if (after && after.chapter !== r.chapter) loadChapter(after.chapter).catch(() => {});
   });
   createEffect(() => (store.set("vim", vimOn()), editor?.setVim(vimOn())));
+  createEffect(() => (saveKeys(keys()), editor?.setKeys(keys())));
   createEffect(() => {
     store.set("theme", theme());
     editor?.setTheme(theme());
@@ -273,6 +286,9 @@ export function App() {
         <Show when={!online()}>
           <span class="offline" title="No network: lessons and the editor work from the cache; Run needs the playground">Offline</span>
         </Show>
+        <button class="keys-button" onClick={() => setHelpOpen(true)} title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">
+          ⌨
+        </button>
         <a class="about-link" href={ABOUT}>About</a>
         <label>
           <input type="checkbox" checked={vimOn()} onChange={(e) => setVimOn(e.currentTarget.checked)} /> Vim
@@ -331,13 +347,15 @@ export function App() {
             </Show>
           </div>
           <div class="toolbar">
-            <button onClick={run} disabled={!!running()}>{running() === "run" ? "Running…" : "Run ▶"}</button>
+            <button onClick={run} disabled={!!running()} title={`Run on the Go Playground${keyHint("run")}`}>
+              {running() === "run" ? "Running…" : "Run ▶"}
+            </button>
             <Show when={page()?.check}>
-              <button onClick={check} disabled={!!running()} title="Run the exercise check on the playground (Ctrl/⌘-Shift-Enter, :check)">
+              <button onClick={check} disabled={!!running()} title={`Run the exercise check on the playground${keyHint("check")}`}>
                 {running() === "check" ? "Checking…" : "Check ✓"}
               </button>
             </Show>
-            <button onClick={reset}>Reset</button>
+            <button onClick={reset} title={`Back to the lesson's program${keyHint("reset")}`}>Reset</button>
             <Show when={page()?.check && progress()[pageKey()]?.passed}>
               <span class="passed-note" title="You passed this exercise's check before">✓ Passed</span>
             </Show>
@@ -367,6 +385,16 @@ export function App() {
             <button class="close" aria-label="Dismiss" onClick={() => setNotice(undefined)}>✕</button>
           </div>
         )}
+      </Show>
+      <Show when={helpOpen()}>
+        <Shortcuts
+          keys={keys()}
+          onChange={setKeys}
+          onClose={() => {
+            setHelpOpen(false);
+            if (page()?.file) editor?.focus();
+          }}
+        />
       </Show>
       <Show when={tocOpen()}>
         <Toc current={ref()} onClose={() => setTocOpen(false)} />

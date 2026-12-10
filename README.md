@@ -57,6 +57,10 @@ site is available" with a Reload button in open tabs.
 
 ## Shortcuts
 
+Press `?` (outside the editor), click ⌨ in the header, or type `:keys` in vim
+for the shortcut sheet, where the app commands can be rebound (kept in the
+browser). The defaults:
+
 | Keys | Action | Vim ex |
 |---|---|---|
 | `Ctrl/⌘-Enter` | Run | `:run` |
@@ -67,6 +71,7 @@ site is available" with a Reload button in open tabs.
 | `Alt-→` / `Alt-←` | Next / previous page | `:next` / `:prev` |
 | | Lesson list | `:toc` |
 | | Reset the page's program | `:reset` |
+| `?` | Shortcut sheet | `:keys` |
 
 Pages have their own URL (`#/basics/3`); your edits to each program are kept
 in the browser (localStorage), and so is your progress (IndexedDB: pages

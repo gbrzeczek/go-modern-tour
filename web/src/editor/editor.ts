@@ -106,6 +106,7 @@ export class TourEditor {
     Vim.defineEx("prev", "pr", () => c.prev());
     Vim.defineEx("reset", "res", () => c.reset());
     Vim.defineEx("toc", "to", () => c.toc());
+    Vim.defineEx("keys", "ke", () => c.help());
     Vim.defineEx("format", "fo", () => this.lsp?.format(this.view));
   }
 

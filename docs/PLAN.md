@@ -837,7 +837,34 @@ store `progress`):
 - Checked in Chromium (production build, real playground): three pages
   visited and the Stringers check passed (Tour solution) → marks in the
   tree and "✓ Passed", kept across reload; the records in IndexedDB.
-- Size: first paint 18.6 KB (+0.6 KB).
+- Size: first paint 18.8 KB (+0.8 KB).
+
+**Shortcut sheet and configurable keymaps** (`web/src/Shortcuts.tsx`,
+its own chunk, 2.4 KB; `keys.ts`):
+- Opens on `?` outside the editor (inside, `?` is a character, and vim's
+  search backward), the ⌨ button in the header, `:keys` in vim, or a key
+  bound to "Keyboard shortcuts" (none by default). Escape or a click
+  outside closes it.
+- Lists the app commands (run, check, format, rename, next, prev, lesson
+  list, reset, the sheet itself) with their keys and vim ex commands, then
+  the fixed keys (complete, signature help, comment, search, Tab).
+- **Rebinding:** "+ Add" records the next key press (with modifiers; a
+  lone modifier waits); × removes a binding; "Restore defaults". A binding
+  must use Ctrl, Alt or Meta, or be a function key, so it can't get in the
+  way of typing; a key already bound to another command moves to the new
+  one, with a note. Several keys per command are allowed.
+- **Storage:** localStorage `keys`, only what differs from the defaults,
+  so changed defaults reach users who never touched that command. The
+  editor applies changes at once (a compartment); the same bindings work
+  outside the editor (`commandFor`), except format and rename.
+- Signature help, completion and CodeMirror's own keys stay fixed: they
+  are editor keys with conventional bindings, and lsp-client binds
+  signature help itself.
+- The Run, Check and Reset buttons show their current keys as tooltips.
+- Checked in Chromium: `?` opens it; `r` refused with the reason; `Alt-R`
+  added to Run; `Alt-→` moved from Next to Run with a note; `Ctrl-Enter`
+  removed and no longer runs; `Alt-R` runs, also after reload; `:keys`
+  opens it in vim; Restore defaults clears the stored entry.
 
 ## Budgets
 
