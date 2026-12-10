@@ -1,5 +1,5 @@
 {
-  "name": "go-modernized-tour-web",
+  "name": "go-modern-tour-web",
   "private": true,
   "version": "0.0.0",
   "type": "module",
@@ -23,6 +23,8 @@
     "solid-js": "^1.9.20"
   },
   "devDependencies": {
+    "@types/node": "^22.20.7",
+    "https-proxy-agent": "^9.1.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.2",
     "vite-plugin-solid": "^2.11.17"
