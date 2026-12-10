@@ -1,0 +1,160 @@
+{
+	"id": "methods",
+	"title": "Methods and interfaces",
+	"pages": [
+		{
+			"title": "Methods",
+			"html": "<p>Go does not have classes.\nHowever, you can define methods on types.</p>\n<p>A method is a function with a special <i>receiver</i> argument.</p>\n<p>The receiver appears in its own argument list between the <code>func</code> keyword and\nthe method name.</p>\n<p>In this example, the <code>Abs</code> method has a receiver of type <code>Vertex</code> named <code>v</code>.</p>\n",
+			"file": "methods/methods.go",
+			"code": "package main\n\nimport (\n\t\"fmt\"\n\t\"math\"\n)\n\ntype Vertex struct {\n\tX, Y float64\n}\n\nfunc (v Vertex) Abs() float64 {\n\treturn math.Sqrt(v.X*v.X + v.Y*v.Y)\n}\n\nfunc main() {\n\tv := Vertex{3, 4}\n\tfmt.Println(v.Abs())\n}\n"
+		},
+		{
+			"title": "Methods are functions",
+			"html": "<p>Remember: a method is just a function with a receiver argument.</p>\n<p>Here&#39;s <code>Abs</code> written as a regular function with no change in functionality.</p>\n",
+			"file": "methods/methods-funcs.go",
+			"code": "package main\n\nimport (\n\t\"fmt\"\n\t\"math\"\n)\n\ntype Vertex struct {\n\tX, Y float64\n}\n\nfunc Abs(v Vertex) float64 {\n\treturn math.Sqrt(v.X*v.X + v.Y*v.Y)\n}\n\nfunc main() {\n\tv := Vertex{3, 4}\n\tfmt.Println(Abs(v))\n}\n"
+		},
+		{
+			"title": "Methods continued",
+			"html": "<p>You can declare a method on non-struct types, too.</p>\n<p>In this example we see a numeric type <code>MyFloat</code> with an <code>Abs</code> method.</p>\n<p>You can only declare a method with a receiver whose type is defined in the same\npackage as the method.\nYou cannot declare a method with a receiver whose type is defined in another\npackage (which includes the built-in types such as <code>int</code>).</p>\n",
+			"file": "methods/methods-continued.go",
+			"code": "package main\n\nimport (\n\t\"fmt\"\n\t\"math\"\n)\n\ntype MyFloat float64\n\nfunc (f MyFloat) Abs() float64 {\n\tif f < 0 {\n\t\treturn float64(-f)\n\t}\n\treturn float64(f)\n}\n\nfunc main() {\n\tf := MyFloat(-math.Sqrt2)\n\tfmt.Println(f.Abs())\n}\n"
+		},
+		{
+			"title": "Pointer receivers",
+			"html": "<p>You can declare methods with pointer receivers.</p>\n<p>This means the receiver type has the literal syntax <code>*T</code> for some type <code>T</code>.\n(Also, <code>T</code> cannot itself be a pointer such as <code>*int</code>.)</p>\n<p>For example, the <code>Scale</code> method here is defined on <code>*Vertex</code>.</p>\n<p>Methods with pointer receivers can modify the value to which the receiver\npoints (as <code>Scale</code> does here).\nSince methods often need to modify their receiver, pointer receivers are more\ncommon than value receivers.</p>\n<p>Try removing the <code>*</code> from the declaration of the <code>Scale</code> function on line 16\nand observe how the program&#39;s behavior changes.</p>\n<p>With a value receiver, the <code>Scale</code> method operates on a copy of the original\n<code>Vertex</code> value.\n(This is the same behavior as for any other function argument.)\nThe <code>Scale</code> method must have a pointer receiver to change the <code>Vertex</code> value\ndeclared in the <code>main</code> function.</p>\n",
+			"file": "methods/methods-pointers.go",
+			"code": "package main\n\nimport (\n\t\"fmt\"\n\t\"math\"\n)\n\ntype Vertex struct {\n\tX, Y float64\n}\n\nfunc (v Vertex) Abs() float64 {\n\treturn math.Sqrt(v.X*v.X + v.Y*v.Y)\n}\n\nfunc (v *Vertex) Scale(f float64) {\n\tv.X = v.X * f\n\tv.Y = v.Y * f\n}\n\nfunc main() {\n\tv := Vertex{3, 4}\n\tv.Scale(10)\n\tfmt.Println(v.Abs())\n}\n"
+		},
+		{
+			"title": "Pointers and functions",
+			"html": "<p>Here we see the <code>Abs</code> and <code>Scale</code> methods rewritten as functions.</p>\n<p>Again, try removing the <code>*</code> from line 16.\nCan you see why the behavior changes?\nWhat else did you need to change for the example to compile?</p>\n<p>(If you&#39;re not sure, continue to the next page.)</p>\n",
+			"file": "methods/methods-pointers-explained.go",
+			"code": "package main\n\nimport (\n\t\"fmt\"\n\t\"math\"\n)\n\ntype Vertex struct {\n\tX, Y float64\n}\n\nfunc Abs(v Vertex) float64 {\n\treturn math.Sqrt(v.X*v.X + v.Y*v.Y)\n}\n\nfunc Scale(v *Vertex, f float64) {\n\tv.X = v.X * f\n\tv.Y = v.Y * f\n}\n\nfunc main() {\n\tv := Vertex{3, 4}\n\tScale(&v, 10)\n\tfmt.Println(Abs(v))\n}\n"
+		},
+		{
+			"title": "Methods and pointer indirection",
+			"html": "<p>Comparing the previous two programs, you might notice that\nfunctions with a pointer argument must take a pointer:</p>\n<pre><code>var v Vertex\nScaleFunc(v, 5)  // Compile error!\nScaleFunc(&amp;v, 5) // OK</code></pre>\n<p>while methods with pointer receivers take either a value or a pointer as the\nreceiver when they are called:</p>\n<pre><code>var v Vertex\nv.Scale(5)  // OK\np := &amp;v\np.Scale(10) // OK</code></pre>\n<p>For the statement <code>v.Scale(5)</code>, even though <code>v</code> is a value and not a pointer,\nthe method with the pointer receiver is called automatically.\nThat is, as a convenience, Go interprets the statement <code>v.Scale(5)</code> as\n<code>(&amp;v).Scale(5)</code> since the <code>Scale</code> method has a pointer receiver.</p>\n",
+			"file": "methods/indirection.go",
+			"code": "package main\n\nimport \"fmt\"\n\ntype Vertex struct {\n\tX, Y float64\n}\n\nfunc (v *Vertex) Scale(f float64) {\n\tv.X = v.X * f\n\tv.Y = v.Y * f\n}\n\nfunc ScaleFunc(v *Vertex, f float64) {\n\tv.X = v.X * f\n\tv.Y = v.Y * f\n}\n\nfunc main() {\n\tv := Vertex{3, 4}\n\tv.Scale(2)\n\tScaleFunc(&v, 10)\n\n\tp := &Vertex{4, 3}\n\tp.Scale(3)\n\tScaleFunc(p, 8)\n\n\tfmt.Println(v, p)\n}\n"
+		},
+		{
+			"title": "Methods and pointer indirection (2)",
+			"html": "<p>The equivalent thing happens in the reverse direction.</p>\n<p>Functions that take a value argument must take a value of that specific type:</p>\n<pre><code>var v Vertex\nfmt.Println(AbsFunc(v))  // OK\nfmt.Println(AbsFunc(&amp;v)) // Compile error!</code></pre>\n<p>while methods with value receivers take either a value or a pointer as the\nreceiver when they are called:</p>\n<pre><code>var v Vertex\nfmt.Println(v.Abs()) // OK\np := &amp;v\nfmt.Println(p.Abs()) // OK</code></pre>\n<p>In this case, the method call <code>p.Abs()</code> is interpreted as <code>(*p).Abs()</code>.</p>\n",
+			"file": "methods/indirection-values.go",
+			"code": "package main\n\nimport (\n\t\"fmt\"\n\t\"math\"\n)\n\ntype Vertex struct {\n\tX, Y float64\n}\n\nfunc (v Vertex) Abs() float64 {\n\treturn math.Sqrt(v.X*v.X + v.Y*v.Y)\n}\n\nfunc AbsFunc(v Vertex) float64 {\n\treturn math.Sqrt(v.X*v.X + v.Y*v.Y)\n}\n\nfunc main() {\n\tv := Vertex{3, 4}\n\tfmt.Println(v.Abs())\n\tfmt.Println(AbsFunc(v))\n\n\tp := &Vertex{4, 3}\n\tfmt.Println(p.Abs())\n\tfmt.Println(AbsFunc(*p))\n}\n"
+		},
+		{
+			"title": "Choosing a value or pointer receiver",
+			"html": "<p>There are two reasons to use a pointer receiver.</p>\n<p>The first is so that the method can modify the value that its receiver points to.</p>\n<p>The second is to avoid copying the value on each method call.\nThis can be more efficient if the receiver is a large struct, for example.</p>\n<p>In this example, both <code>Scale</code> and <code>Abs</code> are methods with receiver type <code>*Vertex</code>,\neven though the <code>Abs</code> method needn&#39;t modify its receiver.</p>\n<p>In general, all methods on a given type should have either value or pointer\nreceivers, but not a mixture of both.\n(We&#39;ll see why over the next few pages.)</p>\n",
+			"file": "methods/methods-with-pointer-receivers.go",
+			"code": "package main\n\nimport (\n\t\"fmt\"\n\t\"math\"\n)\n\ntype Vertex struct {\n\tX, Y float64\n}\n\nfunc (v *Vertex) Scale(f float64) {\n\tv.X = v.X * f\n\tv.Y = v.Y * f\n}\n\nfunc (v *Vertex) Abs() float64 {\n\treturn math.Sqrt(v.X*v.X + v.Y*v.Y)\n}\n\nfunc main() {\n\tv := &Vertex{3, 4}\n\tfmt.Printf(\"Before scaling: %+v, Abs: %v\\n\", v, v.Abs())\n\tv.Scale(5)\n\tfmt.Printf(\"After scaling: %+v, Abs: %v\\n\", v, v.Abs())\n}\n"
+		},
+		{
+			"title": "Interfaces",
+			"html": "<p>An <i>interface type</i> is defined as a set of method signatures.</p>\n<p>A value of interface type can hold any value that implements those methods.</p>\n<p><b>Note:</b> There is an error in the example code on line 22.\n<code>Vertex</code> (the value type) doesn&#39;t implement <code>Abser</code> because\nthe <code>Abs</code> method is defined only on <code>*Vertex</code> (the pointer type).</p>\n",
+			"file": "methods/interfaces.go",
+			"code": "package main\n\nimport (\n\t\"fmt\"\n\t\"math\"\n)\n\ntype Abser interface {\n\tAbs() float64\n}\n\nfunc main() {\n\tvar a Abser\n\tf := MyFloat(-math.Sqrt2)\n\tv := Vertex{3, 4}\n\n\ta = f  // a MyFloat implements Abser\n\ta = &v // a *Vertex implements Abser\n\n\t// In the following line, v is a Vertex (not *Vertex)\n\t// and does NOT implement Abser.\n\ta = v\n\n\tfmt.Println(a.Abs())\n}\n\ntype MyFloat float64\n\nfunc (f MyFloat) Abs() float64 {\n\tif f < 0 {\n\t\treturn float64(-f)\n\t}\n\treturn float64(f)\n}\n\ntype Vertex struct {\n\tX, Y float64\n}\n\nfunc (v *Vertex) Abs() float64 {\n\treturn math.Sqrt(v.X*v.X + v.Y*v.Y)\n}\n"
+		},
+		{
+			"title": "Interfaces are implemented implicitly",
+			"html": "<p>A type implements an interface by implementing its methods.\nThere is no explicit declaration of intent, no &#34;implements&#34; keyword.</p>\n<p>Implicit interfaces decouple the definition of an interface from its\nimplementation, which could then appear in any package without prearrangement.</p>\n",
+			"file": "methods/interfaces-are-satisfied-implicitly.go",
+			"code": "package main\n\nimport \"fmt\"\n\ntype I interface {\n\tM()\n}\n\ntype T struct {\n\tS string\n}\n\n// This method means type T implements the interface I,\n// but we don't need to explicitly declare that it does so.\nfunc (t T) M() {\n\tfmt.Println(t.S)\n}\n\nfunc main() {\n\tvar i I = T{\"hello\"}\n\ti.M()\n}\n"
+		},
+		{
+			"title": "Interface values",
+			"html": "<p>Under the hood, interface values can be thought of as a tuple of a value and a\nconcrete type:</p>\n<pre><code>(value, type)</code></pre>\n<p>An interface value holds a value of a specific underlying concrete type.</p>\n<p>Calling a method on an interface value executes the method of the same name on\nits underlying type.</p>\n",
+			"file": "methods/interface-values.go",
+			"code": "package main\n\nimport (\n\t\"fmt\"\n\t\"math\"\n)\n\ntype I interface {\n\tM()\n}\n\ntype T struct {\n\tS string\n}\n\nfunc (t *T) M() {\n\tfmt.Println(t.S)\n}\n\ntype F float64\n\nfunc (f F) M() {\n\tfmt.Println(f)\n}\n\nfunc main() {\n\tvar i I\n\n\ti = &T{\"Hello\"}\n\tdescribe(i)\n\ti.M()\n\n\ti = F(math.Pi)\n\tdescribe(i)\n\ti.M()\n}\n\nfunc describe(i I) {\n\tfmt.Printf(\"(%v, %T)\\n\", i, i)\n}\n"
+		},
+		{
+			"title": "Interface values with nil underlying values",
+			"html": "<p>If the concrete value inside the interface itself is nil,\nthe method will be called with a nil receiver.</p>\n<p>In some languages this would trigger a null pointer exception,\nbut in Go it is common to write methods that gracefully handle being called\nwith a nil receiver (as with the method <code>M</code> in this example.)</p>\n<p>Note that an interface value that holds a nil concrete value is itself non-nil.</p>\n",
+			"file": "methods/interface-values-with-nil.go",
+			"code": "package main\n\nimport \"fmt\"\n\ntype I interface {\n\tM()\n}\n\ntype T struct {\n\tS string\n}\n\nfunc (t *T) M() {\n\tif t == nil {\n\t\tfmt.Println(\"<nil>\")\n\t\treturn\n\t}\n\tfmt.Println(t.S)\n}\n\nfunc main() {\n\tvar i I\n\n\tvar t *T\n\ti = t\n\tdescribe(i)\n\ti.M()\n\n\ti = &T{\"hello\"}\n\tdescribe(i)\n\ti.M()\n}\n\nfunc describe(i I) {\n\tfmt.Printf(\"(%v, %T)\\n\", i, i)\n}\n"
+		},
+		{
+			"title": "Nil interface values",
+			"html": "<p>A nil interface value holds neither value nor concrete type.</p>\n<p>Calling a method on a nil interface is a run-time error because there is no\ntype inside the interface tuple to indicate which <i>concrete</i> method to call.</p>\n",
+			"file": "methods/nil-interface-values.go",
+			"code": "package main\n\nimport \"fmt\"\n\ntype I interface {\n\tM()\n}\n\nfunc main() {\n\tvar i I\n\tdescribe(i)\n\ti.M()\n}\n\nfunc describe(i I) {\n\tfmt.Printf(\"(%v, %T)\\n\", i, i)\n}\n"
+		},
+		{
+			"title": "The empty interface",
+			"html": "<p>The interface type that specifies zero methods is known as the <i>empty interface</i>:</p>\n<pre><code>interface{}</code></pre>\n<p>An empty interface may hold values of any type.\n(Every type implements at least zero methods.)</p>\n<p><code>any</code> is an alias for <code>interface{}</code>, and the two are completely\nequivalent.</p>\n<p>Empty interfaces are used by code that handles values of unknown type.\nFor example, <code>fmt.Print</code> takes any number of arguments of type <code>any</code>.</p>\n",
+			"file": "methods/empty-interface.go",
+			"code": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tvar i interface{}\n\tdescribe(i)\n\n\ti = 42\n\tdescribe(i)\n\n\ti = \"hello\"\n\tdescribe(i)\n}\n\nfunc describe(i interface{}) {\n\tfmt.Printf(\"(%v, %T)\\n\", i, i)\n}\n"
+		},
+		{
+			"title": "Type assertions",
+			"html": "<p>A <i>type assertion</i> provides access to an interface value&#39;s underlying concrete value.</p>\n<pre><code>t := i.(T)</code></pre>\n<p>This statement asserts that the interface value <code>i</code> holds the concrete type <code>T</code>\nand assigns the underlying <code>T</code> value to the variable <code>t</code>.</p>\n<p>If <code>i</code> does not hold a <code>T</code>, the statement will trigger a panic.</p>\n<p>To <i>test</i> whether an interface value holds a specific type,\na type assertion can return two values: the underlying value\nand a boolean value that reports whether the assertion succeeded.</p>\n<pre><code>t, ok := i.(T)</code></pre>\n<p>If <code>i</code> holds a <code>T</code>, then <code>t</code> will be the underlying value and <code>ok</code> will be true.</p>\n<p>If not, <code>ok</code> will be false and <code>t</code> will be the zero value of type <code>T</code>,\nand no panic occurs.</p>\n<p>Note the similarity between this syntax and that of reading from a map.</p>\n",
+			"file": "methods/type-assertions.go",
+			"code": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tvar i interface{} = \"hello\"\n\n\ts := i.(string)\n\tfmt.Println(s)\n\n\ts, ok := i.(string)\n\tfmt.Println(s, ok)\n\n\tf, ok := i.(float64)\n\tfmt.Println(f, ok)\n\n\tf = i.(float64) // panic\n\tfmt.Println(f)\n}\n"
+		},
+		{
+			"title": "Type switches",
+			"html": "<p>A <i>type switch</i> is a construct that permits several type assertions in series.</p>\n<p>A type switch is like a regular switch statement, but the cases in a type\nswitch specify types (not values), and those values are compared against\nthe type of the value held by the given interface value.</p>\n<pre><code>switch v := i.(type) {\ncase T:\n\t// here v has type T\ncase S:\n\t// here v has type S\ndefault:\n\t// no match; here v has the same type as i\n}</code></pre>\n<p>The declaration in a type switch has the same syntax as a type assertion <code>i.(T)</code>,\nbut the specific type <code>T</code> is replaced with the keyword <code>type</code>.</p>\n<p>This switch statement tests whether the interface value <code>i</code>\nholds a value of type <code>T</code> or <code>S</code>.\nIn each of the <code>T</code> and <code>S</code> cases, the variable <code>v</code> will be of type\n<code>T</code> or <code>S</code> respectively and hold the value held by <code>i</code>.\nIn the default case (where there is no match), the variable <code>v</code> is\nof the same interface type and value as <code>i</code>.</p>\n",
+			"file": "methods/type-switches.go",
+			"code": "package main\n\nimport \"fmt\"\n\nfunc do(i interface{}) {\n\tswitch v := i.(type) {\n\tcase int:\n\t\tfmt.Printf(\"Twice %v is %v\\n\", v, v*2)\n\tcase string:\n\t\tfmt.Printf(\"%q is %v bytes long\\n\", v, len(v))\n\tdefault:\n\t\tfmt.Printf(\"I don't know about type %T!\\n\", v)\n\t}\n}\n\nfunc main() {\n\tdo(21)\n\tdo(\"hello\")\n\tdo(true)\n}\n"
+		},
+		{
+			"title": "Stringers",
+			"html": "<p>One of the most ubiquitous interfaces is <a href=\"https://go.dev/pkg/fmt/#Stringer\" target=\"_blank\" rel=\"noopener\"><code>Stringer</code></a> defined by the <a href=\"https://go.dev/pkg/fmt/\" target=\"_blank\" rel=\"noopener\"><code>fmt</code></a> package.</p>\n<pre><code>type Stringer interface {\n\tString() string\n}</code></pre>\n<p>A <code>Stringer</code> is a type that can describe itself as a string. The <code>fmt</code> package\n(and many others) look for this interface to print values.</p>\n",
+			"file": "methods/stringer.go",
+			"code": "package main\n\nimport \"fmt\"\n\ntype Person struct {\n\tName string\n\tAge  int\n}\n\nfunc (p Person) String() string {\n\treturn fmt.Sprintf(\"%v (%v years)\", p.Name, p.Age)\n}\n\nfunc main() {\n\ta := Person{\"Arthur Dent\", 42}\n\tz := Person{\"Zaphod Beeblebrox\", 9001}\n\tfmt.Println(a, z)\n}\n"
+		},
+		{
+			"title": "Exercise: Stringers",
+			"html": "<p>Make the <code>IPAddr</code> type implement <code>fmt.Stringer</code> to print the address as\na dotted quad.</p>\n<p>For instance, <code>IPAddr{1, 2, 3, 4}</code> should print as <code>&#34;1.2.3.4&#34;</code>.</p>\n",
+			"file": "methods/exercise-stringer.go",
+			"code": "package main\n\nimport \"fmt\"\n\ntype IPAddr [4]byte\n\n// TODO: Add a \"String() string\" method to IPAddr.\n\nfunc main() {\n\thosts := map[string]IPAddr{\n\t\t\"loopback\":  {127, 0, 0, 1},\n\t\t\"googleDNS\": {8, 8, 8, 8},\n\t}\n\tfor name, ip := range hosts {\n\t\tfmt.Printf(\"%v: %v\\n\", name, ip)\n\t}\n}\n"
+		},
+		{
+			"title": "Errors",
+			"html": "<p>Go programs express error state with <code>error</code> values.</p>\n<p>The <code>error</code> type is a built-in interface similar to <code>fmt.Stringer</code>:</p>\n<pre><code>type error interface {\n\tError() string\n}</code></pre>\n<p>(As with <code>fmt.Stringer</code>, the <code>fmt</code> package looks for the <code>error</code> interface when\nprinting values.)</p>\n<p>Functions often return an <code>error</code> value, and calling code should handle errors\nby testing whether the error equals <code>nil</code>.</p>\n<pre><code>i, err := strconv.Atoi(&#34;42&#34;)\nif err != nil {\n\tfmt.Printf(&#34;couldn&#39;t convert number: %v\\n&#34;, err)\n\treturn\n}\nfmt.Println(&#34;Converted integer:&#34;, i)</code></pre>\n<p>A nil <code>error</code> denotes success; a non-nil <code>error</code> denotes failure.</p>\n",
+			"file": "methods/errors.go",
+			"code": "package main\n\nimport (\n\t\"fmt\"\n\t\"time\"\n)\n\ntype MyError struct {\n\tWhen time.Time\n\tWhat string\n}\n\nfunc (e *MyError) Error() string {\n\treturn fmt.Sprintf(\"at %v, %s\",\n\t\te.When, e.What)\n}\n\nfunc run() error {\n\treturn &MyError{\n\t\ttime.Now(),\n\t\t\"it didn't work\",\n\t}\n}\n\nfunc main() {\n\tif err := run(); err != nil {\n\t\tfmt.Println(err)\n\t}\n}\n"
+		},
+		{
+			"title": "Exercise: Errors",
+			"html": "<p>Copy your <code>Sqrt</code> function from the <a href=\"#/flowcontrol/8\">earlier exercise</a> and modify it to return an <code>error</code> value.</p>\n<p><code>Sqrt</code> should return a non-nil error value when given a negative number, as it doesn&#39;t support complex numbers.</p>\n<p>Create a new type</p>\n<pre><code>type ErrNegativeSqrt float64</code></pre>\n<p>and make it an <code>error</code> by giving it a</p>\n<pre><code>func (e ErrNegativeSqrt) Error() string</code></pre>\n<p>method such that <code>ErrNegativeSqrt(-2).Error()</code> returns <code>&#34;cannot Sqrt negative number: -2&#34;</code>.</p>\n<p><b>Note:</b> A call to <code>fmt.Sprint(e)</code> inside the <code>Error</code> method will send the program into an infinite loop. You can avoid this by converting <code>e</code> first: <code>fmt.Sprint(float64(e))</code>. Why?</p>\n<p>Change your <code>Sqrt</code> function to return an <code>ErrNegativeSqrt</code> value when given a negative number.</p>\n",
+			"file": "methods/exercise-errors.go",
+			"code": "package main\n\nimport (\n\t\"fmt\"\n)\n\nfunc Sqrt(x float64) (float64, error) {\n\treturn 0, nil\n}\n\nfunc main() {\n\tfmt.Println(Sqrt(2))\n\tfmt.Println(Sqrt(-2))\n}\n"
+		},
+		{
+			"title": "Readers",
+			"html": "<p>The <code>io</code> package specifies the <code>io.Reader</code> interface,\nwhich represents the read end of a stream of data.</p>\n<p>The Go standard library contains <a href=\"https://cs.opensource.google/search?q=Read%5C(%5Cw%2B%5Cs%5C%5B%5C%5Dbyte%5C)&amp;ss=go%2Fgo\" target=\"_blank\" rel=\"noopener\">many implementations</a> of this interface, including files, network connections, compressors, ciphers, and others.</p>\n<p>The <code>io.Reader</code> interface has a <code>Read</code> method:</p>\n<pre><code>func (T) Read(b []byte) (n int, err error)</code></pre>\n<p><code>Read</code> populates the given byte slice with data and returns the number of bytes\npopulated and an error value. It returns an <code>io.EOF</code> error when the stream\nends.</p>\n<p>The example code creates a\n<a href=\"https://go.dev/pkg/strings/#Reader\" target=\"_blank\" rel=\"noopener\"><code>strings.Reader</code></a>\nand consumes its output 8 bytes at a time.</p>\n",
+			"file": "methods/reader.go",
+			"code": "package main\n\nimport (\n\t\"fmt\"\n\t\"io\"\n\t\"strings\"\n)\n\nfunc main() {\n\tr := strings.NewReader(\"Hello, Reader!\")\n\n\tb := make([]byte, 8)\n\tfor {\n\t\tn, err := r.Read(b)\n\t\tfmt.Printf(\"n = %v err = %v b = %v\\n\", n, err, b)\n\t\tfmt.Printf(\"b[:n] = %q\\n\", b[:n])\n\t\tif err == io.EOF {\n\t\t\tbreak\n\t\t}\n\t}\n}\n"
+		},
+		{
+			"title": "Exercise: Readers",
+			"html": "<p>Implement a <code>Reader</code> type that emits an infinite stream of the ASCII character\n<code>&#39;A&#39;</code>.</p>\n",
+			"file": "methods/exercise-reader.go",
+			"code": "package main\n\nimport \"golang.org/x/tour/reader\"\n\ntype MyReader struct{}\n\n// TODO: Add a Read([]byte) (int, error) method to MyReader.\n\nfunc main() {\n\treader.Validate(MyReader{})\n}\n"
+		},
+		{
+			"title": "Exercise: rot13Reader",
+			"html": "<p>A common pattern is an <a href=\"https://go.dev/pkg/io/#Reader\" target=\"_blank\" rel=\"noopener\">io.Reader</a> that wraps another <code>io.Reader</code>, modifying the stream in some way.</p>\n<p>For example, the <a href=\"https://go.dev/pkg/compress/gzip/#NewReader\" target=\"_blank\" rel=\"noopener\">gzip.NewReader</a> function takes an <code>io.Reader</code> (a stream of compressed data) and returns a <code>*gzip.Reader</code> that also implements <code>io.Reader</code> (a stream of the decompressed data).</p>\n<p>Implement a <code>rot13Reader</code> that implements <code>io.Reader</code> and reads from an <code>io.Reader</code>, modifying the stream by applying the <a href=\"https://en.wikipedia.org/wiki/ROT13\" target=\"_blank\" rel=\"noopener\">rot13</a> substitution cipher to all alphabetical characters.</p>\n<p>The <code>rot13Reader</code> type is provided for you.\nMake it an <code>io.Reader</code> by implementing its <code>Read</code> method.</p>\n",
+			"file": "methods/exercise-rot-reader.go",
+			"code": "package main\n\nimport (\n\t\"io\"\n\t\"os\"\n\t\"strings\"\n)\n\ntype rot13Reader struct {\n\tr io.Reader\n}\n\nfunc main() {\n\ts := strings.NewReader(\"Lbh penpxrq gur pbqr!\")\n\tr := rot13Reader{s}\n\tio.Copy(os.Stdout, &r)\n}\n"
+		},
+		{
+			"title": "Images",
+			"html": "<p><a href=\"https://go.dev/pkg/image/#Image\" target=\"_blank\" rel=\"noopener\">Package image</a> defines the <code>Image</code> interface:</p>\n<pre><code>package image\n\ntype Image interface {\n\tColorModel() color.Model\n\tBounds() Rectangle\n\tAt(x, y int) color.Color\n}</code></pre>\n<p><b>Note</b>: the <code>Rectangle</code> return value of the <code>Bounds</code> method is actually an\n<a href=\"https://go.dev/pkg/image/#Rectangle\" target=\"_blank\" rel=\"noopener\"><code>image.Rectangle</code></a>, as the\ndeclaration is inside package <code>image</code>.</p>\n<p>(See <a href=\"https://go.dev/pkg/image/#Image\" target=\"_blank\" rel=\"noopener\">the documentation</a> for all the details.)</p>\n<p>The <code>color.Color</code> and <code>color.Model</code> types are also interfaces, but we&#39;ll ignore that by using the predefined implementations <code>color.RGBA</code> and <code>color.RGBAModel</code>. These interfaces and types are specified by the <a href=\"https://go.dev/pkg/image/color/\" target=\"_blank\" rel=\"noopener\">image/color package</a>.</p>\n",
+			"file": "methods/images.go",
+			"code": "package main\n\nimport (\n\t\"fmt\"\n\t\"image\"\n)\n\nfunc main() {\n\tm := image.NewRGBA(image.Rect(0, 0, 100, 100))\n\tfmt.Println(m.Bounds())\n\tfmt.Println(m.At(0, 0).RGBA())\n}\n"
+		},
+		{
+			"title": "Exercise: Images",
+			"html": "<p>Remember the <a href=\"#/moretypes/18\">picture generator</a> you wrote earlier? Let&#39;s write another one, but this time it will return an implementation of <code>image.Image</code> instead of a slice of data.</p>\n<p>Define your own <code>Image</code> type, implement <a href=\"https://go.dev/pkg/image/#Image\" target=\"_blank\" rel=\"noopener\">the necessary methods</a>, and call <code>pic.ShowImage</code>.</p>\n<p><code>Bounds</code> should return a <code>image.Rectangle</code>, like <code>image.Rect(0, 0, w, h)</code>.</p>\n<p><code>ColorModel</code> should return <code>color.RGBAModel</code>.</p>\n<p><code>At</code> should return a color; the value <code>v</code> in the last picture generator corresponds to <code>color.RGBA{v, v, 255, 255}</code> in this one.</p>\n",
+			"file": "methods/exercise-images.go",
+			"code": "package main\n\nimport \"golang.org/x/tour/pic\"\n\ntype Image struct{}\n\nfunc main() {\n\tm := Image{}\n\tpic.ShowImage(m)\n}\n"
+		},
+		{
+			"title": "Congratulations!",
+			"html": "<p>You finished this lesson!</p>\n<p>You can go back to the list of <a href=\"#\" data-action=\"toc\">modules</a> to find what to learn next, or continue with the <a href=\"#\" data-action=\"next\">next lesson</a>.</p>\n"
+		}
+	]
+}

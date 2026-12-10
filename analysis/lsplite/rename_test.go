@@ -204,7 +204,7 @@ func TestPrepareRename(t *testing.T) {
 func TestRenameEveryIdentifier(t *testing.T) {
 	imp := testImporter(t)
 	files, _ := filepath.Glob("testdata/valid/*.go")
-	lessons, _ := filepath.Glob("../../web/src/content/code/*.go")
+	lessons, _ := filepath.Glob("../../web/src/content/code/*/*.go")
 	files = append(files, lessons...)
 	if dir := os.Getenv("TOUR_DIR"); dir != "" {
 		filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {

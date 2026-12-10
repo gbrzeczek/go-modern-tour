@@ -1,0 +1,106 @@
+{
+	"id": "basics",
+	"title": "Packages, variables, and functions.",
+	"pages": [
+		{
+			"title": "Packages",
+			"html": "<p>Every Go program is made up of packages.</p>\n<p>Programs start running in package <code>main</code>.</p>\n<p>This program is using the packages with import paths <code>&#34;fmt&#34;</code> and <code>&#34;math/rand&#34;</code>.</p>\n<p>By convention, the package name is the same as the last element of the import path. For instance, the <code>&#34;math/rand&#34;</code> package comprises files that begin with the statement <code>package rand</code>.</p>\n",
+			"file": "basics/packages.go",
+			"code": "package main\n\nimport (\n\t\"fmt\"\n\t\"math/rand\"\n)\n\nfunc main() {\n\tfmt.Println(\"My favorite number is\", rand.Intn(10))\n}\n"
+		},
+		{
+			"title": "Imports",
+			"html": "<p>This code groups the imports into a parenthesized, &#34;factored&#34; import statement.</p>\n<p>You can also write multiple import statements, like:</p>\n<pre><code>import &#34;fmt&#34;\nimport &#34;math&#34;</code></pre>\n<p>But it is good style to use the factored import statement.</p>\n",
+			"file": "basics/imports.go",
+			"code": "package main\n\nimport (\n\t\"fmt\"\n\t\"math\"\n)\n\nfunc main() {\n\tfmt.Printf(\"Now you have %g problems.\\n\", math.Sqrt(7))\n}\n"
+		},
+		{
+			"title": "Exported names",
+			"html": "<p>In Go, a name is exported if it begins with a capital letter.\nFor example, <code>Pizza</code> is an exported name, as is <code>Pi</code>, which is exported from\nthe <code>math</code> package.</p>\n<p><code>pizza</code> and <code>pi</code> do not start with a capital letter, so they are not exported.</p>\n<p>When importing a package, you can refer only to its exported names.\nAny &#34;unexported&#34; names are not accessible from outside the package.</p>\n<p>Run the code. Notice the error message.</p>\n<p>To fix the error, rename <code>math.pi</code> to <code>math.Pi</code> and try it again.</p>\n",
+			"file": "basics/exported-names.go",
+			"code": "package main\n\nimport (\n\t\"fmt\"\n\t\"math\"\n)\n\nfunc main() {\n\tfmt.Println(math.pi)\n}\n"
+		},
+		{
+			"title": "Functions",
+			"html": "<p>A function can take zero or more arguments.</p>\n<p>In this example, <code>add</code> takes two parameters of type <code>int</code>.</p>\n<p>Notice that the type comes <i>after</i> the variable name.</p>\n<p>(For more about why types look the way they do, see the <a href=\"https://go.dev/blog/gos-declaration-syntax\" target=\"_blank\" rel=\"noopener\">article on Go&#39;s declaration syntax</a>.)</p>\n",
+			"file": "basics/functions.go",
+			"code": "package main\n\nimport \"fmt\"\n\nfunc add(x int, y int) int {\n\treturn x + y\n}\n\nfunc main() {\n\tfmt.Println(add(42, 13))\n}\n"
+		},
+		{
+			"title": "Functions continued",
+			"html": "<p>When two or more consecutive named function parameters share a type, you can omit the type from all but the last.</p>\n<p>In this example, we shortened</p>\n<pre><code>x int, y int</code></pre>\n<p>to</p>\n<pre><code>x, y int</code></pre>\n",
+			"file": "basics/functions-continued.go",
+			"code": "package main\n\nimport \"fmt\"\n\nfunc add(x, y int) int {\n\treturn x + y\n}\n\nfunc main() {\n\tfmt.Println(add(42, 13))\n}\n"
+		},
+		{
+			"title": "Multiple results",
+			"html": "<p>A function can return any number of results.</p>\n<p>The <code>swap</code> function returns two strings.</p>\n",
+			"file": "basics/multiple-results.go",
+			"code": "package main\n\nimport \"fmt\"\n\nfunc swap(x, y string) (string, string) {\n\treturn y, x\n}\n\nfunc main() {\n\ta, b := swap(\"hello\", \"world\")\n\tfmt.Println(a, b)\n}\n"
+		},
+		{
+			"title": "Named return values",
+			"html": "<p>Go&#39;s return values may be named. If so, they are treated as variables defined at the top of the function.</p>\n<p>These names should be used to document the meaning of the return values.</p>\n<p>A <code>return</code> statement without arguments returns the named return values. This is known as a &#34;naked&#34; return.</p>\n<p>Naked return statements should be used only in short functions, as with the example shown here. They can harm readability in longer functions.</p>\n",
+			"file": "basics/named-results.go",
+			"code": "package main\n\nimport \"fmt\"\n\nfunc split(sum int) (x, y int) {\n\tx = sum * 4 / 9\n\ty = sum - x\n\treturn\n}\n\nfunc main() {\n\tfmt.Println(split(17))\n}\n"
+		},
+		{
+			"title": "Variables",
+			"html": "<p>The <code>var</code> statement declares a list of variables; as in function argument lists, the type is last.</p>\n<p>A <code>var</code> statement can be at package or function level. We see both in this example.</p>\n",
+			"file": "basics/variables.go",
+			"code": "package main\n\nimport \"fmt\"\n\nvar c, python, java bool\n\nfunc main() {\n\tvar i int\n\tfmt.Println(i, c, python, java)\n}\n"
+		},
+		{
+			"title": "Variables with initializers",
+			"html": "<p>A <code>var</code> declaration can include initializers, one per variable.</p>\n<p>If an initializer is present, the type can be omitted; the variable will take the type of the initializer.</p>\n",
+			"file": "basics/variables-with-initializers.go",
+			"code": "package main\n\nimport \"fmt\"\n\nvar i, j int = 1, 2\n\nfunc main() {\n\tvar c, python, java = true, false, \"no!\"\n\tfmt.Println(i, j, c, python, java)\n}\n"
+		},
+		{
+			"title": "Short variable declarations",
+			"html": "<p>Inside a function, the <code>:=</code> short assignment statement can be used in place of a <code>var</code> declaration with implicit type.</p>\n<p>Outside a function, every statement begins with a keyword (<code>var</code>, <code>func</code>, and so on) and so the <code>:=</code> construct is not available.</p>\n",
+			"file": "basics/short-variable-declarations.go",
+			"code": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tvar i, j int = 1, 2\n\tk := 3\n\tc, python, java := true, false, \"no!\"\n\n\tfmt.Println(i, j, k, c, python, java)\n}\n"
+		},
+		{
+			"title": "Basic types",
+			"html": "<p>Go&#39;s basic types are</p>\n<pre><code>bool\n\nstring\n\nint  int8  int16  int32  int64\nuint uint8 uint16 uint32 uint64 uintptr\n\nbyte // alias for uint8\n\nrune // alias for int32\n     // represents a Unicode code point\n\nfloat32 float64\n\ncomplex64 complex128</code></pre>\n<p>The example shows variables of several types,\nand also that variable declarations may be &#34;factored&#34; into blocks,\nas with import statements.</p>\n<p>The <code>int</code>, <code>uint</code>, and <code>uintptr</code> types are usually 32 bits wide on 32-bit systems and 64 bits wide on 64-bit systems.\nWhen you need an integer value you should use <code>int</code> unless you have a specific reason to use a sized or unsigned integer type.</p>\n",
+			"file": "basics/basic-types.go",
+			"code": "package main\n\nimport (\n\t\"fmt\"\n\t\"math/cmplx\"\n)\n\nvar (\n\tToBe   bool       = false\n\tMaxInt uint64     = 1<<64 - 1\n\tz      complex128 = cmplx.Sqrt(-5 + 12i)\n)\n\nfunc main() {\n\tfmt.Printf(\"Type: %T Value: %v\\n\", ToBe, ToBe)\n\tfmt.Printf(\"Type: %T Value: %v\\n\", MaxInt, MaxInt)\n\tfmt.Printf(\"Type: %T Value: %v\\n\", z, z)\n}\n"
+		},
+		{
+			"title": "Zero values",
+			"html": "<p>Variables declared without an explicit initial value are given their\n<i>zero value</i>.</p>\n<p>The zero value is:</p>\n<ul>\n<li><code>0</code> for numeric types,</li>\n<li><code>false</code> for the boolean type, and</li>\n<li><code>&#34;&#34;</code> (the empty string) for strings.</li>\n</ul>\n",
+			"file": "basics/zero.go",
+			"code": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tvar i int\n\tvar f float64\n\tvar b bool\n\tvar s string\n\tfmt.Printf(\"%v %v %v %q\\n\", i, f, b, s)\n}\n"
+		},
+		{
+			"title": "Type conversions",
+			"html": "<p>The expression <code>T(v)</code> converts the value <code>v</code> to the type <code>T</code>.</p>\n<p>Some numeric conversions:</p>\n<pre><code>var i int = 42\nvar f float64 = float64(i)\nvar u uint = uint(f)</code></pre>\n<p>Or, put more simply:</p>\n<pre><code>i := 42\nf := float64(i)\nu := uint(f)</code></pre>\n<p>Unlike in C, in Go assignment between items of different type requires an\nexplicit conversion.\nTry removing the <code>float64</code> or <code>uint</code> conversions in the example and see what happens.</p>\n",
+			"file": "basics/type-conversions.go",
+			"code": "package main\n\nimport (\n\t\"fmt\"\n\t\"math\"\n)\n\nfunc main() {\n\tvar x, y int = 3, 4\n\tvar f float64 = math.Sqrt(float64(x*x + y*y))\n\tvar z uint = uint(f)\n\tfmt.Println(x, y, z)\n}\n"
+		},
+		{
+			"title": "Type inference",
+			"html": "<p>When declaring a variable without specifying an explicit type (either by using the <code>:=</code> syntax or <code>var =</code> expression syntax), the variable&#39;s type is inferred from the value on the right hand side.</p>\n<p>When the right hand side of the declaration is typed, the new variable is of that same type:</p>\n<pre><code>var i int\nj := i // j is an int</code></pre>\n<p>But when the right hand side contains an untyped numeric constant, the new variable may be an <code>int</code>, <code>float64</code>, or <code>complex128</code> depending on the precision of the constant:</p>\n<pre><code>i := 42           // int\nf := 3.142        // float64\ng := 0.867 + 0.5i // complex128</code></pre>\n<p>Try changing the initial value of <code>v</code> in the example code and observe how its type is affected.</p>\n",
+			"file": "basics/type-inference.go",
+			"code": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tv := 42 // change me!\n\tfmt.Printf(\"v is of type %T\\n\", v)\n}\n"
+		},
+		{
+			"title": "Constants",
+			"html": "<p>Constants are declared like variables, but with the <code>const</code> keyword.</p>\n<p>Constants can be character, string, boolean, or numeric values.</p>\n<p>Constants cannot be declared using the <code>:=</code> syntax.</p>\n",
+			"file": "basics/constants.go",
+			"code": "package main\n\nimport \"fmt\"\n\nconst Pi = 3.14\n\nfunc main() {\n\tconst World = \"世界\"\n\tfmt.Println(\"Hello\", World)\n\tfmt.Println(\"Happy\", Pi, \"Day\")\n\n\tconst Truth = true\n\tfmt.Println(\"Go rules?\", Truth)\n}\n"
+		},
+		{
+			"title": "Numeric Constants",
+			"html": "<p>Numeric constants are high-precision <i>values</i>.</p>\n<p>An untyped constant takes the type needed by its context.</p>\n<p>Try printing <code>needInt(Big)</code> too.</p>\n<p>(An <code>int</code> can store at maximum a 64-bit integer, and sometimes less.)</p>\n",
+			"file": "basics/numeric-constants.go",
+			"code": "package main\n\nimport \"fmt\"\n\nconst (\n\t// Create a huge number by shifting a 1 bit left 100 places.\n\t// In other words, the binary number that is 1 followed by 100 zeroes.\n\tBig = 1 << 100\n\t// Shift it right again 99 places, so we end up with 1<<1, or 2.\n\tSmall = Big >> 99\n)\n\nfunc needInt(x int) int { return x*10 + 1 }\nfunc needFloat(x float64) float64 {\n\treturn x * 0.1\n}\n\nfunc main() {\n\tfmt.Println(needInt(Small))\n\tfmt.Println(needFloat(Small))\n\tfmt.Println(needFloat(Big))\n}\n"
+		},
+		{
+			"title": "Congratulations!",
+			"html": "<p>You finished this lesson!</p>\n<p>You can go back to the list of <a href=\"#\" data-action=\"toc\">modules</a> to find what to learn next, or continue with the <a href=\"#\" data-action=\"next\">next lesson</a>.</p>\n"
+		}
+	]
+}

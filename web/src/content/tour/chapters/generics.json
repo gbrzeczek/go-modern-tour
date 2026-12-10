@@ -1,0 +1,22 @@
+{
+	"id": "generics",
+	"title": "Generics",
+	"pages": [
+		{
+			"title": "Type parameters",
+			"html": "<p>Go functions can be written to work on multiple types using type parameters. The\ntype parameters of a function appear between brackets, before the function&#39;s\narguments.</p>\n<pre><code>func Index[T comparable](s []T, x T) int</code></pre>\n<p>This declaration means that <code>s</code> is a slice of any type <code>T</code> that fulfills the\nbuilt-in constraint <code>comparable</code>. <code>x</code> is also a value of the same type.</p>\n<p><code>comparable</code> is a useful constraint that makes it possible to use the <code>==</code> and\n<code>!=</code> operators on values of the type. In this example, we use it to compare a\nvalue to all slice elements until a match is found. This <code>Index</code> function works\nfor any type that supports comparison.</p>\n",
+			"file": "generics/index.go",
+			"code": "package main\n\nimport \"fmt\"\n\n// Index returns the index of x in s, or -1 if not found.\nfunc Index[T comparable](s []T, x T) int {\n\tfor i, v := range s {\n\t\t// v and x are type T, which has the comparable\n\t\t// constraint, so we can use == here.\n\t\tif v == x {\n\t\t\treturn i\n\t\t}\n\t}\n\treturn -1\n}\n\nfunc main() {\n\t// Index works on a slice of ints\n\tsi := []int{10, 20, 15, -10}\n\tfmt.Println(Index(si, 15))\n\n\t// Index also works on a slice of strings\n\tss := []string{\"foo\", \"bar\", \"baz\"}\n\tfmt.Println(Index(ss, \"hello\"))\n}\n"
+		},
+		{
+			"title": "Generic types",
+			"html": "<p>In addition to generic functions, Go also supports generic types. A type can\nbe parameterized with a type parameter, which could be useful for implementing\ngeneric data structures.</p>\n<p>This example demonstrates a simple type declaration for a singly-linked list\nholding any type of value.</p>\n<p>As an exercise, add some functionality to this list implementation.</p>\n",
+			"file": "generics/list.go",
+			"code": "package main\n\n// List represents a singly-linked list that holds\n// values of any type.\ntype List[T any] struct {\n\tnext *List[T]\n\tval  T\n}\n\nfunc main() {\n}\n"
+		},
+		{
+			"title": "Congratulations!",
+			"html": "<p>You finished this lesson!</p>\n<p>You can go back to the list of <a href=\"#\" data-action=\"toc\">modules</a> to find what to learn next, or continue with the <a href=\"#\" data-action=\"next\">next lesson</a>.</p>\n"
+		}
+	]
+}

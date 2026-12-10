@@ -20,6 +20,8 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: cd web && npm ci
       - run: make test
+      - name: Lesson content matches the pinned Tour of Go
+        run: make content-check
       - name: Completion oracle (live gopls must match the recorded baseline)
         run: make harness-full
       - run: make build

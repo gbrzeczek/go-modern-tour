@@ -462,10 +462,89 @@ What landed:
   `unimported-pkg` answers vary by run, so that kind is not
   strict-compared.
 
-### Phase 6: Content pipeline
-Convert the Tour `.article` / present files into lesson JSON at build time;
-attribution page; lesson tree with chapters; optional exercise checking
-(`pic`, `wc`, `tree`, `reader`).
+### Phase 6: Content pipeline (in progress)
+Plan: convert the Tour `.article` / present files into lesson JSON at build
+time; attribution page; lesson tree with chapters; optional exercise
+checking (`pic`, `wc`, `tree`, `reader`).
+
+**Converter** (`analysis/cmd/gencontent`, logic in `internal/gencontent`;
+`make content`):
+- **Source:** `golang.org/x/website@v0.0.0-20261209181913-f9a3e6f09829`,
+  `_content/tour` (pinned in `gencontent.Version`). It is fetched with
+  `go mod download` (module proxy, verified against the checksum database),
+  outside our module: x/website's go.mod needs Go 1.26 and would pull its
+  newer x/tools into ours, so it can't be a requirement.
+- **Parsing** uses `golang.org/x/tools/present`, the parser the hosted Tour
+  uses (`x/website/internal/tour`), with its playground preparation
+  (`#appengine:` lines kept, the local-install line after them dropped).
+  We render the elements ourselves (`render.go`): paragraphs and lists
+  with present's inline markup (`code`, *bold*, _italic_, links),
+  indented blocks as `<pre><code>`, `.image` as `<img>` with a text
+  alternative (the sources have none; `imageAlt`), and the `.play`
+  program as the page's code (present drops the `//go:build OMIT`
+  lines, as on the hosted Tour). Anything else (`.html`, `.iframe`, a
+  second program on a page) fails the conversion, so upstream additions
+  get a deliberate rendering.
+- **Links:** site-relative links point to go.dev; `/tour/<chapter>/<n>`
+  becomes the in-app route `#/<chapter>/<n>` and must name an existing
+  page; the Tour's "next page" (`javascript:click('.next-page')`) and
+  `/tour/list` become in-app actions (`data-action="next"` / `"toc"`);
+  external links open in a new tab. Any other `javascript:` link, or a
+  link present could not parse, fails the conversion.
+- **Overrides** (`overrides.go`) replace text that describes the official
+  Tour's interface: the welcome page explains this site's editor
+  (shortcuts, vim, language features) instead of the Tour's buttons;
+  "Go local" (translations of the official Tour) and "Go offline"
+  (installing the official Tour) are left out; the part "Using the tour"
+  is "Getting started". Each replacement must match exactly once, so a
+  change upstream fails loudly instead of leaving stale text. Lesson text
+  about Go is never changed. Each override's reason is listed on the
+  attribution page.
+- **Output:** `web/src/content/tour/index.json` (the tree: parts =
+  the Tour's modules, chapters = its `.article` files with their page
+  titles, the source version, the list of changes),
+  `tour/chapters/<id>.json` (each page's HTML, program path and code),
+  `tour/LICENSE` (x/website's), the programs as
+  `web/src/content/code/<chapter>/<file>.go` (93), images in
+  `web/public/tour/`. JSON is indented with sorted-by-struct fields, so
+  runs are byte-identical.
+- **Decision: the generated content is committed**, not a build output:
+  (1) the x/website module is a 169 MB download and needs network access;
+  keeping it out of `make setup` / `make test` / `make build` keeps them
+  fast and offline-capable; (2) the lesson programs are inputs of
+  committed test data (the gopls baseline, the floor, the check tests),
+  which must change together with them in one reviewable commit; (3) our
+  overrides and any upstream change show up as a reviewable diff. The
+  cost is a second copy of each program (in its chapter JSON and as a
+  `.go` file); a test checks that they agree. `make content-check` (in
+  CI) regenerates from the pinned version and fails on any difference.
+- **Tests:** a small Tour in the real format (excerpts of values.js and
+  concurrency.article) covers sections, programs, images, `<pre>`,
+  lists, links, the playground preparation, the failure cases and
+  determinism; `TestCommittedContent` checks the committed files agree
+  (every program belongs to a page, images exist, no unconverted links);
+  `TestRealTour` (opt-in, `TOUR_DIR`) compares a fresh conversion of the
+  real Tour with the committed files.
+- **Lesson programs that don't compile on purpose:** 9 of the 93 (the
+  exercise stubs, `exported-names.go` and `interfaces.go`, which show an
+  error). They are listed with their errors in `lessonErrors`
+  (`lsplite/check_test.go`), which must match lsplite exactly and the
+  compiler too (`TestLessonErrorsMatchCompiler`); every other lesson
+  program must check clean.
+- **Completion corpus:** the lesson programs replaced the three
+  placeholders, so the fast corpus is now essentially the real Tour (93
+  lesson programs + 2 test programs; the Tour's 13 solutions are not
+  lessons): 4673 cases instead of 704. The gopls baseline was re-recorded
+  (735 KB, was 114 KB; `make baseline` takes about a minute) and the
+  floor re-recorded for the new case set (no kind's score was lowered on
+  an unchanged case set). `make test`'s harness step takes ~3 s (was
+  0.3 s). lsplite / gopls, top-1 / top-5: all 65.0 / 93.5% vs 52.9 /
+  85.5%; ident 81.9 / 99.5% vs 65.3 / 92.6%; call-arg 49.1 / 88.9% vs
+  33.4 / 82.5%; linetail-selector 22.1 / 41.4% vs 21.8 / 40.9%;
+  unimported 29.0 / 97.6% vs 8.9 / 16.1%.
+- **Interim web adapter:** `web/src/content/lessons.ts` flattens all
+  chapters into the old flat lesson list (bundled eagerly: main JS
+  213 → 238 KB gzip -9) until the lesson tree lands.
 
 ### Phase 7: Offline and polish
 Service worker; Yaegi WASM runner as fallback; progress in IndexedDB;

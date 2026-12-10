@@ -1,0 +1,88 @@
+{
+	"id": "flowcontrol",
+	"title": "Flow control statements: for, if, else, switch and defer",
+	"pages": [
+		{
+			"title": "For",
+			"html": "<p>Go has only one looping construct, the <code>for</code> loop.</p>\n<p>The basic <code>for</code> loop has three components separated by semicolons:</p>\n<ul>\n<li>the init statement: executed before the first iteration</li>\n<li>the condition expression: evaluated before every iteration</li>\n<li>the post statement: executed at the end of every iteration</li>\n</ul>\n<p>The init statement will often be a variable declaration, and the\nvariables declared there are visible only in the scope of the <code>for</code>\nstatement.</p>\n<p>The loop will stop iterating once the boolean condition evaluates to <code>false</code>.</p>\n<p><b>Note:</b> Unlike other languages like C, Java, or JavaScript there are no parentheses\nsurrounding the three components of the <code>for</code> statement and the braces <code>{ }</code> are\nalways required.</p>\n",
+			"file": "flowcontrol/for.go",
+			"code": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tsum := 0\n\tfor i := 0; i < 10; i++ {\n\t\tsum += i\n\t}\n\tfmt.Println(sum)\n}\n"
+		},
+		{
+			"title": "For continued",
+			"html": "<p>The init and post statements are optional.</p>\n",
+			"file": "flowcontrol/for-continued.go",
+			"code": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tsum := 1\n\tfor ; sum < 1000; {\n\t\tsum += sum\n\t}\n\tfmt.Println(sum)\n}\n"
+		},
+		{
+			"title": "For is Go's \"while\"",
+			"html": "<p>At that point you can drop the semicolons: C&#39;s <code>while</code> is spelled <code>for</code> in Go.</p>\n",
+			"file": "flowcontrol/for-is-gos-while.go",
+			"code": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tsum := 1\n\tfor sum < 1000 {\n\t\tsum += sum\n\t}\n\tfmt.Println(sum)\n}\n"
+		},
+		{
+			"title": "Forever",
+			"html": "<p>If you omit the loop condition it loops forever, so an infinite loop is compactly expressed.</p>\n",
+			"file": "flowcontrol/forever.go",
+			"code": "package main\n\nfunc main() {\n\tfor {\n\t}\n}\n"
+		},
+		{
+			"title": "If",
+			"html": "<p>Go&#39;s <code>if</code> statements are like its <code>for</code> loops; the expression need not be\nsurrounded by parentheses <code>( )</code> but the braces <code>{ }</code> are required.</p>\n",
+			"file": "flowcontrol/if.go",
+			"code": "package main\n\nimport (\n\t\"fmt\"\n\t\"math\"\n)\n\nfunc sqrt(x float64) string {\n\tif x < 0 {\n\t\treturn sqrt(-x) + \"i\"\n\t}\n\treturn fmt.Sprint(math.Sqrt(x))\n}\n\nfunc main() {\n\tfmt.Println(sqrt(2), sqrt(-4))\n}\n"
+		},
+		{
+			"title": "If with a short statement",
+			"html": "<p>Like <code>for</code>, the <code>if</code> statement can start with a short statement to execute before the condition.</p>\n<p>Variables declared by the statement are only in scope until the end of the <code>if</code>.</p>\n<p>(Try using <code>v</code> in the last <code>return</code> statement.)</p>\n",
+			"file": "flowcontrol/if-with-a-short-statement.go",
+			"code": "package main\n\nimport (\n\t\"fmt\"\n\t\"math\"\n)\n\nfunc pow(x, n, lim float64) float64 {\n\tif v := math.Pow(x, n); v < lim {\n\t\treturn v\n\t}\n\treturn lim\n}\n\nfunc main() {\n\tfmt.Println(\n\t\tpow(3, 2, 10),\n\t\tpow(3, 3, 20),\n\t)\n}\n"
+		},
+		{
+			"title": "If and else",
+			"html": "<p>Variables declared inside an <code>if</code> short statement are also available inside any\nof the <code>else</code> blocks.</p>\n<p>(Both calls to <code>pow</code> return their results before the call to <code>fmt.Println</code>\nin <code>main</code> begins.)</p>\n",
+			"file": "flowcontrol/if-and-else.go",
+			"code": "package main\n\nimport (\n\t\"fmt\"\n\t\"math\"\n)\n\nfunc pow(x, n, lim float64) float64 {\n\tif v := math.Pow(x, n); v < lim {\n\t\treturn v\n\t} else {\n\t\tfmt.Printf(\"%g >= %g\\n\", v, lim)\n\t}\n\t// can't use v here, though\n\treturn lim\n}\n\nfunc main() {\n\tfmt.Println(\n\t\tpow(3, 2, 10),\n\t\tpow(3, 3, 20),\n\t)\n}\n"
+		},
+		{
+			"title": "Exercise: Loops and Functions",
+			"html": "<p>As a way to play with functions and loops, let&#39;s implement a square root function: given a number x, we want to find the number z for which z² is most nearly x.</p>\n<p>Computers typically compute the square root of x using a loop.\nStarting with some guess z, we can adjust z based on how close z² is to x,\nproducing a better guess:</p>\n<pre><code>z -= (z*z - x) / (2*z)</code></pre>\n<p>Repeating this adjustment makes the guess better and better\nuntil we reach an answer that is as close to the actual square root as can be.</p>\n<p>Implement this in the <code>func Sqrt</code> provided.\nA decent starting guess for z is 1, no matter what the input.\nTo begin with, repeat the calculation 10 times and print each z along the way.\nSee how close you get to the answer for various values of x (1, 2, 3, ...)\nand how quickly the guess improves.</p>\n<p>Hint: To declare and initialize a floating point value,\ngive it floating point syntax or use a conversion:</p>\n<pre><code>z := 1.0\nz := float64(1)</code></pre>\n<p>Next, change the loop condition to stop once the value has stopped\nchanging (or only changes by a very small amount).\nSee if that&#39;s more or fewer than 10 iterations.\nTry other initial guesses for z, like x, or x/2.\nHow close are your function&#39;s results to the <a href=\"https://go.dev/pkg/math/#Sqrt\" target=\"_blank\" rel=\"noopener\">math.Sqrt</a> in the standard library?</p>\n<p>(<b>Note:</b> If you are interested in the details of the algorithm, the z² − x above\nis how far away z² is from where it needs to be (x), and the division by 2z is the derivative\nof z², to scale how much we adjust z by how quickly z² is changing.\nThis general approach is called <a href=\"https://en.wikipedia.org/wiki/Newton%27s_method\" target=\"_blank\" rel=\"noopener\">Newton&#39;s method</a>.\nIt works well for many functions but especially well for square root.)</p>\n",
+			"file": "flowcontrol/exercise-loops-and-functions.go",
+			"code": "package main\n\nimport (\n\t\"fmt\"\n)\n\nfunc Sqrt(x float64) float64 {\n}\n\nfunc main() {\n\tfmt.Println(Sqrt(2))\n}\n"
+		},
+		{
+			"title": "Switch",
+			"html": "<p>A <code>switch</code> statement is a shorter way to write a sequence of <code>if - else</code> statements.\nIt runs the first case whose value is equal to the condition expression.</p>\n<p>Go&#39;s switch is like the one in C, C++, Java, JavaScript, and PHP,\nexcept that Go only runs the selected case, not all the cases that follow.\nIn effect, the <code>break</code> statement that is needed at the end of each case in those\nlanguages is provided automatically in Go.\nAnother important difference is that Go&#39;s switch cases need not\nbe constants, and the values involved need not be integers.</p>\n",
+			"file": "flowcontrol/switch.go",
+			"code": "package main\n\nimport (\n\t\"fmt\"\n\t\"runtime\"\n)\n\nfunc main() {\n\tfmt.Print(\"Go runs on \")\n\tswitch os := runtime.GOOS; os {\n\tcase \"darwin\":\n\t\tfmt.Println(\"macOS.\")\n\tcase \"linux\":\n\t\tfmt.Println(\"Linux.\")\n\tdefault:\n\t\t// freebsd, openbsd,\n\t\t// plan9, windows...\n\t\tfmt.Printf(\"%s.\\n\", os)\n\t}\n}\n"
+		},
+		{
+			"title": "Switch evaluation order",
+			"html": "<p>Switch cases evaluate cases from top to bottom, stopping when a case succeeds.</p>\n<p>(For example,</p>\n<pre><code>switch i {\ncase 0:\ncase f():\n}</code></pre>\n<p>does not call <code>f</code> if <code>i==0</code>.)</p>\n<p><b>Note:</b> Time in the Go playground always appears to start at\n2009-11-10 23:00:00 UTC, a value whose significance is left as an\nexercise for the reader.</p>\n",
+			"file": "flowcontrol/switch-evaluation-order.go",
+			"code": "package main\n\nimport (\n\t\"fmt\"\n\t\"time\"\n)\n\nfunc main() {\n\tfmt.Println(\"When's Saturday?\")\n\ttoday := time.Now().Weekday()\n\tswitch time.Saturday {\n\tcase today + 0:\n\t\tfmt.Println(\"Today.\")\n\tcase today + 1:\n\t\tfmt.Println(\"Tomorrow.\")\n\tcase today + 2:\n\t\tfmt.Println(\"In two days.\")\n\tdefault:\n\t\tfmt.Println(\"Too far away.\")\n\t}\n}\n"
+		},
+		{
+			"title": "Switch with no condition",
+			"html": "<p>Switch without a condition is the same as <code>switch true</code>.</p>\n<p>This construct can be a clean way to write long if-then-else chains.</p>\n",
+			"file": "flowcontrol/switch-with-no-condition.go",
+			"code": "package main\n\nimport (\n\t\"fmt\"\n\t\"time\"\n)\n\nfunc main() {\n\tt := time.Now()\n\tswitch {\n\tcase t.Hour() < 12:\n\t\tfmt.Println(\"Good morning!\")\n\tcase t.Hour() < 17:\n\t\tfmt.Println(\"Good afternoon.\")\n\tdefault:\n\t\tfmt.Println(\"Good evening.\")\n\t}\n}\n"
+		},
+		{
+			"title": "Defer",
+			"html": "<p>A defer statement defers the execution of a function until the surrounding\nfunction returns.</p>\n<p>The deferred call&#39;s arguments are evaluated immediately, but the function call\nis not executed until the surrounding function returns.</p>\n",
+			"file": "flowcontrol/defer.go",
+			"code": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tdefer fmt.Println(\"world\")\n\n\tfmt.Println(\"hello\")\n}\n"
+		},
+		{
+			"title": "Stacking defers",
+			"html": "<p>Deferred function calls are pushed onto a stack. When a function returns, its\ndeferred calls are executed in last-in-first-out order.</p>\n<p>To learn more about defer statements read this\n<a href=\"https://go.dev/blog/defer-panic-and-recover\" target=\"_blank\" rel=\"noopener\">blog post</a>.</p>\n",
+			"file": "flowcontrol/defer-multi.go",
+			"code": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tfmt.Println(\"counting\")\n\n\tfor i := 0; i < 10; i++ {\n\t\tdefer fmt.Println(i)\n\t}\n\n\tfmt.Println(\"done\")\n}\n"
+		},
+		{
+			"title": "Congratulations!",
+			"html": "<p>You finished this lesson!</p>\n<p>You can go back to the list of <a href=\"#\" data-action=\"toc\">modules</a> to find what to learn next, or continue with the <a href=\"#\" data-action=\"next\">next lesson</a>.</p>\n"
+		}
+	]
+}

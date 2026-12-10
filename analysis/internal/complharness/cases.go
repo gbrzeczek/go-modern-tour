@@ -395,7 +395,7 @@ func Corpus(root string) ([]Program, error) {
 		return nil, err
 	}
 	var out []Program
-	for _, pattern := range []string{"../web/src/content/code/*.go", "lsplite/testdata/valid/*.go"} {
+	for _, pattern := range []string{"../web/src/content/code/*/*.go", "lsplite/testdata/valid/*.go"} {
 		files, err := filepath.Glob(filepath.Join(root, pattern))
 		if err != nil {
 			return nil, err

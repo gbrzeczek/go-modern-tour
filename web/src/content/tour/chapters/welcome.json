@@ -1,0 +1,22 @@
+{
+	"id": "welcome",
+	"title": "Welcome!",
+	"pages": [
+		{
+			"title": "Hello, 世界",
+			"html": "<p>Welcome to a tour of the <a href=\"https://go.dev/\" target=\"_blank\" rel=\"noopener\">Go programming language</a>.</p>\n<p>This site is an independent, modernized take on <i>A Tour of Go</i>: the lessons are\nthe Tour&#39;s, and the editor next to this text understands Go.\nThe <a href=\"#\" data-action=\"toc\">lesson list</a> in the top left shows every chapter;\nthe buttons below each page, or <code>Alt</code> + <code>←</code> and <code>Alt</code> + <code>→</code>, go to the previous and next page.</p>\n<p>Throughout the tour you will find a series of slides and exercises for you\nto complete.</p>\n<p>The tour is interactive. Click the <b>Run</b> button now\n(or press <code>Ctrl</code> + <code>Enter</code>, <code>⌘</code> + <code>Enter</code> on a Mac) to compile and run the program on\nthe Go Playground, a remote server.\nThe result is displayed below the code.</p>\n<p>These example programs demonstrate different aspects of Go. The programs in the tour are meant to be starting points for your own experimentation.</p>\n<p>Edit the program and run it again. As you type, the editor checks the program\nand shows the compiler&#39;s errors, completes names (adding imports when needed),\nshows documentation when you hover over a name, and renames with <code>F2</code>.\nYour changes to each program are kept in this browser; <b>Reset</b> restores the original.</p>\n<p><code>Shift</code> + <code>Alt</code> + <code>F</code> formats the program with the\n<a href=\"https://go.dev/cmd/gofmt/\" target=\"_blank\" rel=\"noopener\">gofmt</a> tool. Turn on <b>Vim</b> in the top bar for vim key bindings,\nwith <code>:run</code>, <code>:format</code>, <code>:next</code>, <code>:prev</code> and <code>:reset</code>.</p>\n<p>When you&#39;re ready to move on, click <b>Next</b> below or press <code>Alt</code> + <code>→</code>.</p>\n",
+			"file": "welcome/hello.go",
+			"code": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tfmt.Println(\"Hello, 世界\")\n}\n"
+		},
+		{
+			"title": "The Go Playground",
+			"html": "<p>This tour is built atop the <a href=\"https://play.golang.org/\" target=\"_blank\" rel=\"noopener\">Go Playground</a>, a\nweb service that runs on <a href=\"https://go.dev/\" target=\"_blank\" rel=\"noopener\">golang.org</a>&#39;s servers.</p>\n<p>The service receives a Go program, compiles, links, and runs the program inside\na sandbox, then returns the output.</p>\n<p>There are limitations to the programs that can be run in the playground:</p>\n<ul>\n<li>In the playground the time begins at 2009-11-10 23:00:00 UTC (determining the significance of this date is an exercise for the reader). This makes it easier to cache programs by giving them deterministic output.</li>\n<li>There are also limits on execution time and on CPU and memory usage, and the program cannot access external network hosts.</li>\n</ul>\n<p>The playground uses the latest stable release of Go.</p>\n<p>Read &#34;<a href=\"https://go.dev/blog/playground\" target=\"_blank\" rel=\"noopener\">Inside the Go Playground</a>&#34; to learn more.</p>\n",
+			"file": "welcome/sandbox.go",
+			"code": "package main\n\nimport (\n\t\"fmt\"\n\t\"time\"\n)\n\nfunc main() {\n\tfmt.Println(\"Welcome to the playground!\")\n\n\tfmt.Println(\"The time is\", time.Now())\n}\n"
+		},
+		{
+			"title": "Congratulations",
+			"html": "<p>You&#39;ve finished the first module of the tour!</p>\n<p>Now open the <a href=\"#\" data-action=\"toc\">lesson list</a> to find out what else\nyou can learn about Go, or go directly to the <a href=\"#\" data-action=\"next\">next lesson</a>.</p>\n"
+		}
+	]
+}

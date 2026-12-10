@@ -6,7 +6,7 @@ DOCS_OUT := web/src/lsp/docs
 GOPLS_VERSION := v0.20.0
 GOPLS := $(shell go env GOPATH)/bin/gopls
 
-.PHONY: setup wasm dev build test check clean gopls baseline floor harness-full
+.PHONY: setup wasm dev build test check clean gopls baseline floor harness-full content content-check
 
 setup: ## install JS deps and build the WASM language server
 	cd web && npm ci
@@ -41,6 +41,12 @@ floor: ## record lsplite's completion scores as the floor `make test` enforces
 harness-full: wasm gopls ## completion harness with live gopls (+ the real Tour if TOUR_DIR is set)
 	cd analysis && go run ./cmd/complharness -gopls $(GOPLS) -strict
 	@if [ -n "$(TOUR_DIR)" ]; then cd analysis && go run ./cmd/complharness -gopls $(GOPLS) -tour "$(TOUR_DIR)"; fi
+
+content: ## convert the pinned Tour of Go into web/src/content (the output is committed)
+	cd analysis && go run ./cmd/gencontent
+
+content-check: ## fail if the committed content differs from a fresh conversion (downloads x/website, ~170 MB)
+	cd analysis && go run ./cmd/gencontent -check
 
 check: test build
 

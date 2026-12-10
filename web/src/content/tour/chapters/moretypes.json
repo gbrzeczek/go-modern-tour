@@ -1,0 +1,166 @@
+{
+	"id": "moretypes",
+	"title": "More types: structs, slices, and maps.",
+	"pages": [
+		{
+			"title": "Pointers",
+			"html": "<p>Go has pointers.\nA pointer holds the memory address of a value.</p>\n<p>The type <code>*T</code> is a pointer to a <code>T</code> value. Its zero value is <code>nil</code>.</p>\n<pre><code>var p *int</code></pre>\n<p>The <code>&amp;</code> operator generates a pointer to its operand.</p>\n<pre><code>i := 42\np = &amp;i</code></pre>\n<p>The <code>*</code> operator denotes the pointer&#39;s underlying value.</p>\n<pre><code>fmt.Println(*p) // read i through the pointer p\n*p = 21         // set i through the pointer p</code></pre>\n<p>This is known as &#34;dereferencing&#34; or &#34;indirecting&#34;.</p>\n<p>Unlike C, Go has no pointer arithmetic.</p>\n",
+			"file": "moretypes/pointers.go",
+			"code": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\ti, j := 42, 2701\n\n\tp := &i         // point to i\n\tfmt.Println(*p) // read i through the pointer\n\t*p = 21         // set i through the pointer\n\tfmt.Println(i)  // see the new value of i\n\n\tp = &j         // point to j\n\t*p = *p / 37   // divide j through the pointer\n\tfmt.Println(j) // see the new value of j\n}\n"
+		},
+		{
+			"title": "Structs",
+			"html": "<p>A <code>struct</code> is a collection of fields.</p>\n",
+			"file": "moretypes/structs.go",
+			"code": "package main\n\nimport \"fmt\"\n\ntype Vertex struct {\n\tX int\n\tY int\n}\n\nfunc main() {\n\tfmt.Println(Vertex{1, 2})\n}\n"
+		},
+		{
+			"title": "Struct Fields",
+			"html": "<p>Struct fields are accessed using a dot.</p>\n",
+			"file": "moretypes/struct-fields.go",
+			"code": "package main\n\nimport \"fmt\"\n\ntype Vertex struct {\n\tX int\n\tY int\n}\n\nfunc main() {\n\tv := Vertex{1, 2}\n\tv.X = 4\n\tfmt.Println(v.X)\n}\n"
+		},
+		{
+			"title": "Pointers to structs",
+			"html": "<p>Struct fields can be accessed through a struct pointer.</p>\n<p>To access the field <code>X</code> of a struct when we have the struct pointer <code>p</code> we could\nwrite <code>(*p).X</code>.\nHowever, that notation is cumbersome, so the language permits us instead to\nwrite just <code>p.X</code>, without the explicit dereference.</p>\n",
+			"file": "moretypes/struct-pointers.go",
+			"code": "package main\n\nimport \"fmt\"\n\ntype Vertex struct {\n\tX int\n\tY int\n}\n\nfunc main() {\n\tv := Vertex{1, 2}\n\tp := &v\n\tp.X = 1e9\n\tfmt.Println(v)\n}\n"
+		},
+		{
+			"title": "Struct Literals",
+			"html": "<p>A struct literal denotes a newly allocated struct value by listing the values of its fields.</p>\n<p>You can list just a subset of fields by using the <code>Name:</code> syntax. (And the order of named fields is irrelevant.)</p>\n<p>The special prefix <code>&amp;</code> returns a pointer to the struct value.</p>\n",
+			"file": "moretypes/struct-literals.go",
+			"code": "package main\n\nimport \"fmt\"\n\ntype Vertex struct {\n\tX, Y int\n}\n\nvar (\n\tv1 = Vertex{1, 2}  // has type Vertex\n\tv2 = Vertex{X: 1}  // Y:0 is implicit\n\tv3 = Vertex{}      // X:0 and Y:0\n\tp  = &Vertex{1, 2} // has type *Vertex\n)\n\nfunc main() {\n\tfmt.Println(v1, p, v2, v3)\n}\n"
+		},
+		{
+			"title": "Arrays",
+			"html": "<p>The type <code>[n]T</code> is an array of <code>n</code> values of type <code>T</code>.</p>\n<p>The expression</p>\n<pre><code>var a [10]int</code></pre>\n<p>declares a variable <code>a</code> as an array of ten integers.</p>\n<p>An array&#39;s length is part of its type, so arrays cannot be resized.\nThis seems limiting, but don&#39;t worry;\nGo provides a convenient way of working with arrays.</p>\n",
+			"file": "moretypes/array.go",
+			"code": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tvar a [2]string\n\ta[0] = \"Hello\"\n\ta[1] = \"World\"\n\tfmt.Println(a[0], a[1])\n\tfmt.Println(a)\n\n\tprimes := [6]int{2, 3, 5, 7, 11, 13}\n\tfmt.Println(primes)\n}\n"
+		},
+		{
+			"title": "Slices",
+			"html": "<p>An array has a fixed size.\nA slice, on the other hand, is a dynamically-sized,\nflexible view into the elements of an array.\nIn practice, slices are much more common than arrays.</p>\n<p>The type <code>[]T</code> is a slice with elements of type <code>T</code>.</p>\n<p>A slice is formed by specifying two indices, a low and\nhigh bound, separated by a colon:</p>\n<pre><code>a[low : high]</code></pre>\n<p>This selects a half-open range which includes the first\nelement, but excludes the last one.</p>\n<p>The following expression creates a slice which includes\nelements 1 through 3 of <code>a</code>:</p>\n<pre><code>a[1:4]</code></pre>\n",
+			"file": "moretypes/slices.go",
+			"code": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tprimes := [6]int{2, 3, 5, 7, 11, 13}\n\n\tvar s []int = primes[1:4]\n\tfmt.Println(s)\n}\n"
+		},
+		{
+			"title": "Slices are like references to arrays",
+			"html": "<p>A slice does not store any data,\nit just describes a section of an underlying array.</p>\n<p>Changing the elements of a slice modifies the\ncorresponding elements of its underlying array.</p>\n<p>Other slices that share the same underlying array will see those changes.</p>\n",
+			"file": "moretypes/slices-pointers.go",
+			"code": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tnames := [4]string{\n\t\t\"John\",\n\t\t\"Paul\",\n\t\t\"George\",\n\t\t\"Ringo\",\n\t}\n\tfmt.Println(names)\n\n\ta := names[0:2]\n\tb := names[1:3]\n\tfmt.Println(a, b)\n\n\tb[0] = \"XXX\"\n\tfmt.Println(a, b)\n\tfmt.Println(names)\n}\n"
+		},
+		{
+			"title": "Slice literals",
+			"html": "<p>A slice literal is like an array literal without the length.</p>\n<p>This is an array literal:</p>\n<pre><code>[3]bool{true, true, false}</code></pre>\n<p>And this creates the same array as above,\nthen builds a slice that references it:</p>\n<pre><code>[]bool{true, true, false}</code></pre>\n",
+			"file": "moretypes/slice-literals.go",
+			"code": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tq := []int{2, 3, 5, 7, 11, 13}\n\tfmt.Println(q)\n\n\tr := []bool{true, false, true, true, false, true}\n\tfmt.Println(r)\n\n\ts := []struct {\n\t\ti int\n\t\tb bool\n\t}{\n\t\t{2, true},\n\t\t{3, false},\n\t\t{5, true},\n\t\t{7, true},\n\t\t{11, false},\n\t\t{13, true},\n\t}\n\tfmt.Println(s)\n}\n"
+		},
+		{
+			"title": "Slice defaults",
+			"html": "<p>When slicing, you may omit the high or low bounds to use their defaults instead.</p>\n<p>The default is zero for the low bound and the length of the underlying slice or array for the high bound.</p>\n<p>For the array</p>\n<pre><code>var a [10]int</code></pre>\n<p>these slice expressions are equivalent:</p>\n<pre><code>a[0:10]\na[:10]\na[0:]\na[:]</code></pre>\n",
+			"file": "moretypes/slice-bounds.go",
+			"code": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\ts := []int{2, 3, 5, 7, 11, 13}\n\n\tfmt.Println(s[1:4])\n\n\tfmt.Println(s[:2])\n\n\tfmt.Println(s[1:])\n\n\tfmt.Println(s[:])\n}\n"
+		},
+		{
+			"title": "Slice length and capacity",
+			"html": "<p>A slice has both a <i>length</i> and a <i>capacity</i>.</p>\n<p>The length of a slice is the number of elements it contains.</p>\n<p>The capacity of a slice is the number of elements in the underlying array,\ncounting from the first element in the slice.</p>\n<p>The length and capacity of a slice <code>s</code> can be obtained using the expressions\n<code>len(s)</code> and <code>cap(s)</code>.</p>\n<p>You can extend a slice&#39;s length by re-slicing it,\nprovided it has sufficient capacity.\nTry changing one of the slice operations in the example program to extend it\nbeyond its capacity and see what happens.</p>\n",
+			"file": "moretypes/slice-len-cap.go",
+			"code": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\ts := []int{2, 3, 5, 7, 11, 13}\n\tprintSlice(s)\n\n\t// Slice the slice to give it zero length.\n\ts = s[:0]\n\tprintSlice(s)\n\n\t// Extend its length.\n\ts = s[:4]\n\tprintSlice(s)\n\n\t// Drop its first two values.\n\ts = s[2:]\n\tprintSlice(s)\n}\n\nfunc printSlice(s []int) {\n\tfmt.Printf(\"len=%d cap=%d %v\\n\", len(s), cap(s), s)\n}\n"
+		},
+		{
+			"title": "Nil slices",
+			"html": "<p>The zero value of a slice is <code>nil</code>.</p>\n<p>A nil slice has a length and capacity of 0\nand has no underlying array.</p>\n",
+			"file": "moretypes/nil-slices.go",
+			"code": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tvar s []int\n\tfmt.Println(s, len(s), cap(s))\n\tif s == nil {\n\t\tfmt.Println(\"nil!\")\n\t}\n}\n"
+		},
+		{
+			"title": "Creating a slice with make",
+			"html": "<p>Slices can be created with the built-in <code>make</code> function;\nthis is how you create dynamically-sized arrays.</p>\n<p>The <code>make</code> function allocates a zeroed array\nand returns a slice that refers to that array:</p>\n<pre><code>a := make([]int, 5)  // len(a)=5</code></pre>\n<p>To specify a capacity, pass a third argument to <code>make</code>:</p>\n<pre><code>b := make([]int, 0, 5) // len(b)=0, cap(b)=5\n\nb = b[:cap(b)] // len(b)=5, cap(b)=5\nb = b[1:]      // len(b)=4, cap(b)=4</code></pre>\n",
+			"file": "moretypes/making-slices.go",
+			"code": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\ta := make([]int, 5)\n\tprintSlice(\"a\", a)\n\n\tb := make([]int, 0, 5)\n\tprintSlice(\"b\", b)\n\n\tc := b[:2]\n\tprintSlice(\"c\", c)\n\n\td := c[2:5]\n\tprintSlice(\"d\", d)\n}\n\nfunc printSlice(s string, x []int) {\n\tfmt.Printf(\"%s len=%d cap=%d %v\\n\",\n\t\ts, len(x), cap(x), x)\n}\n"
+		},
+		{
+			"title": "Slices of slices",
+			"html": "<p>Slices can contain any type, including other slices.</p>\n",
+			"file": "moretypes/slices-of-slice.go",
+			"code": "package main\n\nimport (\n\t\"fmt\"\n\t\"strings\"\n)\n\nfunc main() {\n\t// Create a tic-tac-toe board.\n\tboard := [][]string{\n\t\t[]string{\"_\", \"_\", \"_\"},\n\t\t[]string{\"_\", \"_\", \"_\"},\n\t\t[]string{\"_\", \"_\", \"_\"},\n\t}\n\n\t// The players take turns.\n\tboard[0][0] = \"X\"\n\tboard[2][2] = \"O\"\n\tboard[1][2] = \"X\"\n\tboard[1][0] = \"O\"\n\tboard[0][2] = \"X\"\n\n\tfor i := 0; i < len(board); i++ {\n\t\tfmt.Printf(\"%s\\n\", strings.Join(board[i], \" \"))\n\t}\n}\n"
+		},
+		{
+			"title": "Appending to a slice",
+			"html": "<p>It is common to append new elements to a slice, and so Go provides a built-in\n<code>append</code> function. The <a href=\"https://go.dev/pkg/builtin/#append\" target=\"_blank\" rel=\"noopener\">documentation</a>\nof the built-in package describes <code>append</code>.</p>\n<pre><code>func append(s []T, vs ...T) []T</code></pre>\n<p>The first parameter <code>s</code> of <code>append</code> is a slice of type <code>T</code>, and the rest are\n<code>T</code> values to append to the slice.</p>\n<p>The resulting value of <code>append</code> is a slice containing all the elements of the\noriginal slice plus the provided values.</p>\n<p>If the backing array of <code>s</code> is too small to fit all the given values a bigger\narray will be allocated. The returned slice will point to the newly allocated\narray.</p>\n<p>(To learn more about slices, read the <a href=\"https://go.dev/blog/go-slices-usage-and-internals\" target=\"_blank\" rel=\"noopener\">Slices: usage and internals</a> article.)</p>\n",
+			"file": "moretypes/append.go",
+			"code": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tvar s []int\n\tprintSlice(s)\n\n\t// append works on nil slices.\n\ts = append(s, 0)\n\tprintSlice(s)\n\n\t// The slice grows as needed.\n\ts = append(s, 1)\n\tprintSlice(s)\n\n\t// We can add more than one element at a time.\n\ts = append(s, 2, 3, 4)\n\tprintSlice(s)\n}\n\nfunc printSlice(s []int) {\n\tfmt.Printf(\"len=%d cap=%d %v\\n\", len(s), cap(s), s)\n}\n"
+		},
+		{
+			"title": "Range",
+			"html": "<p>The <code>range</code> form of the <code>for</code> loop iterates over a slice or map.</p>\n<p>When ranging over a slice, two values are returned for each iteration.\nThe first is the index, and the second is a copy of the element at that index.</p>\n",
+			"file": "moretypes/range.go",
+			"code": "package main\n\nimport \"fmt\"\n\nvar pow = []int{1, 2, 4, 8, 16, 32, 64, 128}\n\nfunc main() {\n\tfor i, v := range pow {\n\t\tfmt.Printf(\"2**%d = %d\\n\", i, v)\n\t}\n}\n"
+		},
+		{
+			"title": "Range continued",
+			"html": "<p>You can skip the index or value by assigning to <code>_</code>.</p>\n<pre><code>for i, _ := range pow\nfor _, value := range pow</code></pre>\n<p>If you only want the index, you can omit the second variable.</p>\n<pre><code>for i := range pow</code></pre>\n",
+			"file": "moretypes/range-continued.go",
+			"code": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tpow := make([]int, 10)\n\tfor i := range pow {\n\t\tpow[i] = 1 << uint(i) // == 2**i\n\t}\n\tfor _, value := range pow {\n\t\tfmt.Printf(\"%d\\n\", value)\n\t}\n}\n"
+		},
+		{
+			"title": "Exercise: Slices",
+			"html": "<p>Implement <code>Pic</code>. It should return a slice of length <code>dy</code>, each element of which is a slice of <code>dx</code> 8-bit unsigned integers. When you run the program, it will display your picture, interpreting the integers as grayscale (well, bluescale) values.</p>\n<p>The choice of image is up to you. Interesting functions include <code>(x+y)/2</code>, <code>x*y</code>, and <code>x^y</code>.</p>\n<p>(You need to use a loop to allocate each <code>[]uint8</code> inside the <code>[][]uint8</code>.)</p>\n<p>(Use <code>uint8(intValue)</code> to convert between types.)</p>\n",
+			"file": "moretypes/exercise-slices.go",
+			"code": "package main\n\nimport \"golang.org/x/tour/pic\"\n\nfunc Pic(dx, dy int) [][]uint8 {\n}\n\nfunc main() {\n\tpic.Show(Pic)\n}\n"
+		},
+		{
+			"title": "Maps",
+			"html": "<p>A map maps keys to values.</p>\n<p>The zero value of a map is <code>nil</code>.\nA <code>nil</code> map has no keys, nor can keys be added.</p>\n<p>The <code>make</code> function returns a map of the given type,\ninitialized and ready for use.</p>\n",
+			"file": "moretypes/maps.go",
+			"code": "package main\n\nimport \"fmt\"\n\ntype Vertex struct {\n\tLat, Long float64\n}\n\nvar m map[string]Vertex\n\nfunc main() {\n\tm = make(map[string]Vertex)\n\tm[\"Bell Labs\"] = Vertex{\n\t\t40.68433, -74.39967,\n\t}\n\tfmt.Println(m[\"Bell Labs\"])\n}\n"
+		},
+		{
+			"title": "Map literals",
+			"html": "<p>Map literals are like struct literals, but the keys are required.</p>\n",
+			"file": "moretypes/map-literals.go",
+			"code": "package main\n\nimport \"fmt\"\n\ntype Vertex struct {\n\tLat, Long float64\n}\n\nvar m = map[string]Vertex{\n\t\"Bell Labs\": Vertex{\n\t\t40.68433, -74.39967,\n\t},\n\t\"Google\": Vertex{\n\t\t37.42202, -122.08408,\n\t},\n}\n\nfunc main() {\n\tfmt.Println(m)\n}\n"
+		},
+		{
+			"title": "Map literals continued",
+			"html": "<p>If the top-level type is just a type name, you can omit it from the elements of the literal.</p>\n",
+			"file": "moretypes/map-literals-continued.go",
+			"code": "package main\n\nimport \"fmt\"\n\ntype Vertex struct {\n\tLat, Long float64\n}\n\nvar m = map[string]Vertex{\n\t\"Bell Labs\": {40.68433, -74.39967},\n\t\"Google\":    {37.42202, -122.08408},\n}\n\nfunc main() {\n\tfmt.Println(m)\n}\n"
+		},
+		{
+			"title": "Mutating Maps",
+			"html": "<p>Insert or update an element in map <code>m</code>:</p>\n<pre><code>m[key] = elem</code></pre>\n<p>Retrieve an element:</p>\n<pre><code>elem = m[key]</code></pre>\n<p>Delete an element:</p>\n<pre><code>delete(m, key)</code></pre>\n<p>Test that a key is present with a two-value assignment:</p>\n<pre><code>elem, ok = m[key]</code></pre>\n<p>If <code>key</code> is in <code>m</code>, <code>ok</code> is <code>true</code>. If not, <code>ok</code> is <code>false</code>.</p>\n<p>If <code>key</code> is not in the map, then <code>elem</code> is the zero value for the map&#39;s element type.</p>\n<p><b>Note:</b> If <code>elem</code> or <code>ok</code> have not yet been declared you could use a short declaration form:</p>\n<pre><code>elem, ok := m[key]</code></pre>\n",
+			"file": "moretypes/mutating-maps.go",
+			"code": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tm := make(map[string]int)\n\n\tm[\"Answer\"] = 42\n\tfmt.Println(\"The value:\", m[\"Answer\"])\n\n\tm[\"Answer\"] = 48\n\tfmt.Println(\"The value:\", m[\"Answer\"])\n\n\tdelete(m, \"Answer\")\n\tfmt.Println(\"The value:\", m[\"Answer\"])\n\n\tv, ok := m[\"Answer\"]\n\tfmt.Println(\"The value:\", v, \"Present?\", ok)\n}\n"
+		},
+		{
+			"title": "Exercise: Maps",
+			"html": "<p>Implement <code>WordCount</code>.  It should return a map of the counts of each “word” in the string <code>s</code>. The <code>wc.Test</code> function runs a test suite against the provided function and prints success or failure.</p>\n<p>You might find <a href=\"https://go.dev/pkg/strings/#Fields\" target=\"_blank\" rel=\"noopener\">strings.Fields</a> helpful.</p>\n",
+			"file": "moretypes/exercise-maps.go",
+			"code": "package main\n\nimport (\n\t\"golang.org/x/tour/wc\"\n)\n\nfunc WordCount(s string) map[string]int {\n\treturn map[string]int{\"x\": 1}\n}\n\nfunc main() {\n\twc.Test(WordCount)\n}\n"
+		},
+		{
+			"title": "Function values",
+			"html": "<p>Functions are values too. They can be passed around just like other values.</p>\n<p>Function values may be used as function arguments and return values.</p>\n",
+			"file": "moretypes/function-values.go",
+			"code": "package main\n\nimport (\n\t\"fmt\"\n\t\"math\"\n)\n\nfunc compute(fn func(float64, float64) float64) float64 {\n\treturn fn(3, 4)\n}\n\nfunc main() {\n\thypot := func(x, y float64) float64 {\n\t\treturn math.Sqrt(x*x + y*y)\n\t}\n\tfmt.Println(hypot(5, 12))\n\n\tfmt.Println(compute(hypot))\n\tfmt.Println(compute(math.Pow))\n}\n"
+		},
+		{
+			"title": "Function closures",
+			"html": "<p>Go functions may be closures. A closure is a function value that references variables from outside its body. The function may access and assign to the referenced variables; in this sense the function is &#34;bound&#34; to the variables.</p>\n<p>For example, the <code>adder</code> function returns a closure. Each closure is bound to its own <code>sum</code> variable.</p>\n",
+			"file": "moretypes/function-closures.go",
+			"code": "package main\n\nimport \"fmt\"\n\nfunc adder() func(int) int {\n\tsum := 0\n\treturn func(x int) int {\n\t\tsum += x\n\t\treturn sum\n\t}\n}\n\nfunc main() {\n\tpos, neg := adder(), adder()\n\tfor i := 0; i < 10; i++ {\n\t\tfmt.Println(\n\t\t\tpos(i),\n\t\t\tneg(-2*i),\n\t\t)\n\t}\n}\n"
+		},
+		{
+			"title": "Exercise: Fibonacci closure",
+			"html": "<p>Let&#39;s have some fun with functions.</p>\n<p>Implement a <code>fibonacci</code> function that returns a function (a closure) that\nreturns successive <a href=\"https://en.wikipedia.org/wiki/Fibonacci_number\" target=\"_blank\" rel=\"noopener\">fibonacci numbers</a>\n(0, 1, 1, 2, 3, 5, ...).</p>\n",
+			"file": "moretypes/exercise-fibonacci-closure.go",
+			"code": "package main\n\nimport \"fmt\"\n\n// fibonacci is a function that returns\n// a function that returns an int.\nfunc fibonacci() func() int {\n}\n\nfunc main() {\n\tf := fibonacci()\n\tfor i := 0; i < 10; i++ {\n\t\tfmt.Println(f())\n\t}\n}\n"
+		},
+		{
+			"title": "Congratulations!",
+			"html": "<p>You finished this lesson!</p>\n<p>You can go back to the list of <a href=\"#\" data-action=\"toc\">modules</a> to find what to learn next, or continue with the <a href=\"#\" data-action=\"next\">next lesson</a>.</p>\n"
+		}
+	]
+}

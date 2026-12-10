@@ -56,22 +56,67 @@ func diagLines(src string, ds []Diagnostic) []string {
 	return out
 }
 
+// lessonErrors lists the lesson programs that don't compile on purpose,
+// with their errors: exercise stubs the reader completes, and lessons
+// that demonstrate an error (an unexported name, a pointer receiver).
+// Every other lesson program must check clean. The errors must also match
+// the compiler's (TestLessonErrorsMatchCompiler).
+var lessonErrors = map[string][]string{
+	"basics/exported-names.go":                        {"9:19: undefined: math.pi"},
+	"concurrency/exercise-equivalent-binary-trees.go": {"11:6: missing function body", "7:6: missing function body"},
+	"flowcontrol/exercise-loops-and-functions.go":     {"8:1: missing return"},
+	"methods/exercise-images.go":                      {"9:16: cannot use m (variable of struct type Image) as image.Image value in argument to pic.ShowImage: Image does not implement image.Image (missing method At)"},
+	"methods/exercise-reader.go":                      {"10:18: cannot use MyReader{} (value of struct type MyReader) as io.Reader value in argument to reader.Validate: MyReader does not implement io.Reader (missing method Read)"},
+	"methods/exercise-rot-reader.go":                  {"16:21: cannot use &r (value of type *rot13Reader) as io.Reader value in argument to io.Copy: *rot13Reader does not implement io.Reader (missing method Read)"},
+	"methods/interfaces.go":                           {"22:6: cannot use v (variable of struct type Vertex) as Abser value in assignment: Vertex does not implement Abser (method Abs has pointer receiver)"},
+	"moretypes/exercise-fibonacci-closure.go":         {"8:1: missing return"},
+	"moretypes/exercise-slices.go":                    {"6:1: missing return"},
+}
+
+const lessonDir = "../../web/src/content/code/"
+
 func TestValidProgramsCheckClean(t *testing.T) {
 	imp := testImporter(t)
-	files, _ := filepath.Glob("../../web/src/content/code/*.go")
+	files, _ := filepath.Glob(lessonDir + "*/*.go")
 	more, _ := filepath.Glob("testdata/valid/*.go")
-	files = append(files, more...)
-	if len(files) < 3 {
-		t.Fatalf("expected lesson and testdata programs, found %v", files)
+	if len(files) < 90 {
+		t.Fatalf("expected the Tour's lesson programs, found %d (run make content)", len(files))
 	}
+	files = append(files, more...)
+	seen := map[string]bool{}
 	for _, f := range files {
 		src, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if d := Check(string(src), imp).Diagnostics; len(d) != 0 {
-			t.Errorf("%s: unexpected diagnostics:\n%s", f, strings.Join(diagLines(string(src), d), "\n"))
+		rel := strings.TrimPrefix(filepath.ToSlash(f), lessonDir)
+		want, broken := lessonErrors[rel]
+		seen[rel] = broken
+		got := diagLines(string(src), Check(string(src), imp).Diagnostics)
+		if strings.Join(got, "\n") != strings.Join(want, "\n") {
+			t.Errorf("%s: diagnostics differ\n got:\n  %s\nwant:\n  %s", f, strings.Join(got, "\n  "), strings.Join(want, "\n  "))
 		}
+	}
+	for rel := range lessonErrors {
+		if !seen[rel] {
+			t.Errorf("lessonErrors lists %s, which is not a lesson program", rel)
+		}
+	}
+}
+
+// TestLessonErrorsMatchCompiler compares the deliberate errors of lesson
+// programs with go build.
+func TestLessonErrorsMatchCompiler(t *testing.T) {
+	imp := testImporter(t)
+	dir := oracleDir(t)
+	for rel := range lessonErrors {
+		t.Run(rel, func(t *testing.T) {
+			src, err := os.ReadFile(lessonDir + rel)
+			if err != nil {
+				t.Fatal(err)
+			}
+			compareWithCompiler(t, imp, dir, strings.NewReplacer("/", "-", ".", "-").Replace(rel), string(src))
+		})
 	}
 }
 

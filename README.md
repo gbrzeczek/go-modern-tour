@@ -26,10 +26,11 @@ compiled to WebAssembly.
 | `analysis/cmd/gendata` | Generates the type data (stdlib + `x/tour` export data), the auto-import index and the per-package docs, loaded next to the WASM |
 | `analysis/cmd/complharness` | Completion test harness: scores lsplite's completions against gopls (`analysis/internal/complharness`) |
 | `analysis/internal/fuzzy` | gopls's fuzzy matcher (copied, BSD-3), used to filter and score completions |
+| `analysis/cmd/gencontent` | Converts the Tour of Go's present files into lesson JSON and programs (`make content`; output committed) |
 | `web/src/lsp` | Worker that hosts the WASM + postMessage transport for the LSP client |
 | `web/src/editor` | CodeMirror setup, keymaps, vim ex commands, themes |
 | `web/src/runner.ts` | Runs code on the Go Playground backend |
-| `web/src/content` | Lessons (placeholders for now); lesson programs in `code/*.go` |
+| `web/src/content` | Lessons generated from the Tour of Go: `tour/` (lesson tree and chapters), `code/<chapter>/*.go` (programs) |
 
 ## Development
 
@@ -68,12 +69,20 @@ See [docs/PLAN.md](docs/PLAN.md) for the full implementation plan. In short:
 3. **Completion test harness** (done): generated mid-edit cases, gopls as the reference.
 4. **Completion** (done): scope-aware, expected-type ranking, mid-edit recovery, deep completion, call snippets, keywords; at or above gopls on the harness.
 5. **Signature help, auto-import, hover docs, rename** (done): signature help on `(` and `,`; members of packages not imported yet, with the import added (and an "Add import" quick fix); hover with standard-library docs loaded per package; rename that refuses shadowing, collisions and broken interfaces.
-6. **Content pipeline** for the BSD-licensed Tour of Go lessons.
+6. **Content pipeline** (in progress): the BSD-licensed Tour of Go converted at build time (`make content`).
 7. **Offline and polish**: service worker, Yaegi fallback, IndexedDB progress.
 
 Contributors and coding agents: see [AGENTS.md](AGENTS.md).
 
 ## Third-party code
+
+- The lessons (text, programs and images under `web/src/content/tour`,
+  `web/src/content/code` and `web/public/tour`) are converted from
+  [A Tour of Go](https://go.dev/tour/) (`golang.org/x/website`,
+  `_content/tour`), BSD-3-Clause, © The Go Authors; the license is in
+  `web/src/content/tour/LICENSE`. This is an independent project, not the
+  official Tour; our changes to the text are listed in
+  `analysis/internal/gencontent/overrides.go`.
 
 - Hover and signature-help docs are generated from the Go standard library's
   and `golang.org/x/tour`'s doc comments (BSD-3-Clause, © The Go Authors).

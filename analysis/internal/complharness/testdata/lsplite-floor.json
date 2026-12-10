@@ -1,62 +1,62 @@
 {
 	"all": {
-		"cases": 704,
-		"top1": 473,
-		"top5": 639
+		"cases": 4673,
+		"top1": 3036,
+		"top5": 4367
 	},
 	"call-arg": {
-		"cases": 50,
-		"top1": 26,
-		"top5": 32
+		"cases": 332,
+		"top1": 163,
+		"top5": 295
 	},
 	"call-snippet": {
-		"cases": 48,
-		"top1": 29,
-		"top5": 45
+		"cases": 354,
+		"top1": 176,
+		"top5": 347
 	},
 	"deep": {
-		"cases": 7,
-		"top1": 6,
-		"top5": 6
+		"cases": 73,
+		"top1": 45,
+		"top5": 71
 	},
 	"ident": {
-		"cases": 182,
-		"top1": 139,
-		"top5": 179
+		"cases": 1275,
+		"top1": 1044,
+		"top5": 1268
 	},
 	"keyword": {
-		"cases": 27,
-		"top1": 16,
-		"top5": 27
+		"cases": 144,
+		"top1": 110,
+		"top5": 143
 	},
 	"linetail-ident": {
-		"cases": 182,
-		"top1": 125,
-		"top5": 173
+		"cases": 1275,
+		"top1": 942,
+		"top5": 1246
 	},
 	"linetail-selector": {
-		"cases": 58,
-		"top1": 18,
-		"top5": 31
+		"cases": 362,
+		"top1": 80,
+		"top5": 150
 	},
 	"selector-field": {
-		"cases": 12,
-		"top1": 11,
-		"top5": 12
+		"cases": 115,
+		"top1": 87,
+		"top5": 115
 	},
 	"selector-pkg": {
-		"cases": 46,
-		"top1": 30,
-		"top5": 44
+		"cases": 247,
+		"top1": 73,
+		"top5": 242
 	},
 	"unimported": {
-		"cases": 46,
-		"top1": 30,
-		"top5": 44
+		"cases": 248,
+		"top1": 72,
+		"top5": 242
 	},
 	"unimported-pkg": {
-		"cases": 46,
-		"top1": 43,
-		"top5": 46
+		"cases": 248,
+		"top1": 244,
+		"top5": 248
 	}
 }

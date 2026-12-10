@@ -1,0 +1,209 @@
+{
+	"source": {
+		"module": "golang.org/x/website",
+		"version": "v0.0.0-20261209181913-f9a3e6f09829",
+		"dir": "_content/tour"
+	},
+	"parts": [
+		{
+			"id": "mechanics",
+			"title": "Getting started",
+			"description": "<p>Welcome to a tour of the <a href=\"https://go.dev\" target=\"_blank\" rel=\"noopener\">Go programming language</a>. The tour covers the most important features of the language, mainly:</p>",
+			"chapters": [
+				"welcome"
+			]
+		},
+		{
+			"id": "basics",
+			"title": "Basics",
+			"description": "<p>The starting point, learn all the basics of the language.</p><p>Declaring variables, calling functions, and all the things you need to know before moving to the next lessons.</p>",
+			"chapters": [
+				"basics",
+				"flowcontrol",
+				"moretypes"
+			]
+		},
+		{
+			"id": "methods",
+			"title": "Methods and interfaces",
+			"description": "<p>Learn how to define methods on types, how to declare interfaces, and how to put everything together.</p>",
+			"chapters": [
+				"methods"
+			]
+		},
+		{
+			"id": "generics",
+			"title": "Generics",
+			"description": "<p>Learn how to use type parameters in Go functions and structs.</p>",
+			"chapters": [
+				"generics"
+			]
+		},
+		{
+			"id": "concurrency",
+			"title": "Concurrency",
+			"description": "<p>Go provides concurrency features as part of the core language.</p><p>This module goes over goroutines and channels, and how they are used to implement different concurrency patterns.</p>",
+			"chapters": [
+				"concurrency"
+			]
+		}
+	],
+	"chapters": [
+		{
+			"id": "welcome",
+			"title": "Welcome!",
+			"description": "Learn how to use this tour: including how to navigate the different lessons and how to run code.",
+			"pages": [
+				"Hello, 世界",
+				"The Go Playground",
+				"Congratulations"
+			]
+		},
+		{
+			"id": "basics",
+			"title": "Packages, variables, and functions.",
+			"description": "Learn the basic components of any Go program.",
+			"pages": [
+				"Packages",
+				"Imports",
+				"Exported names",
+				"Functions",
+				"Functions continued",
+				"Multiple results",
+				"Named return values",
+				"Variables",
+				"Variables with initializers",
+				"Short variable declarations",
+				"Basic types",
+				"Zero values",
+				"Type conversions",
+				"Type inference",
+				"Constants",
+				"Numeric Constants",
+				"Congratulations!"
+			]
+		},
+		{
+			"id": "flowcontrol",
+			"title": "Flow control statements: for, if, else, switch and defer",
+			"description": "Learn how to control the flow of your code with conditionals, loops, switches and defers.",
+			"pages": [
+				"For",
+				"For continued",
+				"For is Go's \"while\"",
+				"Forever",
+				"If",
+				"If with a short statement",
+				"If and else",
+				"Exercise: Loops and Functions",
+				"Switch",
+				"Switch evaluation order",
+				"Switch with no condition",
+				"Defer",
+				"Stacking defers",
+				"Congratulations!"
+			]
+		},
+		{
+			"id": "moretypes",
+			"title": "More types: structs, slices, and maps.",
+			"description": "Learn how to define types based on existing ones: this lesson covers structs, arrays, slices, and maps.",
+			"pages": [
+				"Pointers",
+				"Structs",
+				"Struct Fields",
+				"Pointers to structs",
+				"Struct Literals",
+				"Arrays",
+				"Slices",
+				"Slices are like references to arrays",
+				"Slice literals",
+				"Slice defaults",
+				"Slice length and capacity",
+				"Nil slices",
+				"Creating a slice with make",
+				"Slices of slices",
+				"Appending to a slice",
+				"Range",
+				"Range continued",
+				"Exercise: Slices",
+				"Maps",
+				"Map literals",
+				"Map literals continued",
+				"Mutating Maps",
+				"Exercise: Maps",
+				"Function values",
+				"Function closures",
+				"Exercise: Fibonacci closure",
+				"Congratulations!"
+			]
+		},
+		{
+			"id": "methods",
+			"title": "Methods and interfaces",
+			"description": "This lesson covers methods and interfaces, the constructs that define objects and their behavior.",
+			"pages": [
+				"Methods",
+				"Methods are functions",
+				"Methods continued",
+				"Pointer receivers",
+				"Pointers and functions",
+				"Methods and pointer indirection",
+				"Methods and pointer indirection (2)",
+				"Choosing a value or pointer receiver",
+				"Interfaces",
+				"Interfaces are implemented implicitly",
+				"Interface values",
+				"Interface values with nil underlying values",
+				"Nil interface values",
+				"The empty interface",
+				"Type assertions",
+				"Type switches",
+				"Stringers",
+				"Exercise: Stringers",
+				"Errors",
+				"Exercise: Errors",
+				"Readers",
+				"Exercise: Readers",
+				"Exercise: rot13Reader",
+				"Images",
+				"Exercise: Images",
+				"Congratulations!"
+			]
+		},
+		{
+			"id": "generics",
+			"title": "Generics",
+			"description": "Go supports generic programming using type parameters. This lesson shows some examples for employing generics in your code.",
+			"pages": [
+				"Type parameters",
+				"Generic types",
+				"Congratulations!"
+			]
+		},
+		{
+			"id": "concurrency",
+			"title": "Concurrency",
+			"description": "Go provides concurrency constructions as part of the core language. This lesson presents them and gives some examples on how they can be used.",
+			"pages": [
+				"Goroutines",
+				"Channels",
+				"Buffered Channels",
+				"Range and Close",
+				"Select",
+				"Default Selection",
+				"Exercise: Equivalent Binary Trees",
+				"Exercise: Equivalent Binary Trees",
+				"sync.Mutex",
+				"Exercise: Web Crawler",
+				"Where to Go from here..."
+			]
+		}
+	],
+	"changes": [
+		"\"Hello, 世界\": describes this site's editor (shortcuts, vim, language features) instead of the official Tour's buttons and menus.",
+		"\"Go local\" is left out: it links to translations of the official Tour.",
+		"\"Go offline\" is left out: it explains how to install the official Tour.",
+		"\"Congratulations\": points to this site's lesson list instead of the official Tour's logo."
+	]
+}
