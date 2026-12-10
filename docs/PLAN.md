@@ -90,13 +90,59 @@ Run through the playground, per-lesson code saved in localStorage, CI.
 - **Not covered:** `go vet` analyzers (printf and similar). They could be added
   later from x/tools/go/analysis if lessons need them.
 
-### Phase 3: Completion test harness (before completion itself)
-- Corpus: every lesson program.
-- Generator: delete code at many points (identifier tails, after `.`,
-  call arguments, partial statements) and record the expected text.
-- Metrics: top-1 / top-5 accuracy, time per request, crashes.
-- Oracle: run real **gopls** in CI on the same inputs and compare.
-- **Done when:** the harness runs in `make test` and reports a baseline.
+### Phase 3: Completion test harness (done)
+- `analysis/internal/complharness` (driver: `cmd/complharness`).
+- **Corpus:** the lesson programs and `lsplite/testdata/valid` (the fast
+  corpus); optionally all 106 programs of the real Tour (`-tour $TOUR_DIR`).
+- **Generator** (deterministic, from `go/types` uses, never declarations):
+  `ident` (the tail of an identifier deleted, keeping `len/2` bytes as the
+  typed prefix, rest of the file intact), `selector-pkg` / `selector-field`
+  (the same after `pkg.` / `x.`), `call-arg` (a whole argument deleted;
+  expects the identifier it starts with), `linetail-ident` (as `ident`, but
+  the rest of the line is gone too, so the statement is unfinished),
+  `linetail-selector` (`fmt.|` with the rest of the line gone). The expected
+  identifier is scored by exact label match.
+- **Metrics:** top-1 / top-5 accuracy, p50 / p95 time of didChange +
+  completion, error replies, and crashes (panics in `Server.Handle`), overall
+  and per kind.
+- **lsplite side:** `textDocument/completion` is wired up and returns an empty
+  list; `completionProvider` is advertised (trigger `.`). That is harmless in
+  the editor: lsp-client merges server results with lang-go's own snippets
+  (no override), and an empty list adds nothing. The harness calls lsplite
+  through `Server.Handle` with the same JSON-RPC messages as the editor.
+- **Oracle:** gopls **v0.20.0** (the newest release whose go.mod allows Go
+  1.24), driven over stdio JSON-RPC in a temporary module that requires
+  `golang.org/x/tour`. Settings: `completionBudget: 0` (no time limit on deep
+  completion, so results don't depend on machine speed) and
+  `completeUnimported: false` (its candidates depend on the local module
+  cache). With these, repeated runs are byte-identical.
+- **Baseline decision:** gopls answers on the fast corpus are recorded in
+  `internal/complharness/testdata/gopls-baseline.json` (`make baseline`), so
+  `make test` needs no gopls and its harness step takes ~0.3 s. `go test`
+  fails when the baseline no longer matches the generated cases. CI also
+  installs gopls and runs it live (`make harness-full`, `-strict`), failing
+  if any rank differs from the baseline.
+- **Baseline (gopls v0.20.0; lsplite 0% everywhere, p50 ≈ 0.3 ms, no
+  crashes):**
+
+  | kind | fast corpus: cases | top-1 | top-5 | p50 / p95 | real Tour: cases | top-1 | top-5 | p50 / p95 |
+  |---|---|---|---|---|---|---|---|---|
+  | ident | 182 | 55.5% | 92.3% | 4.5 / 8.4 ms | 1726 | 66.4% | 98.1% | 1.8 / 6.2 ms |
+  | selector-pkg | 46 | 63.0% | 95.7% | 2.7 / 4.4 ms | 326 | 35.3% | 98.2% | 1.5 / 3.1 ms |
+  | selector-field | 12 | 83.3% | 100% | 2.3 / 4.2 ms | 140 | 76.4% | 100% | 1.7 / 3.0 ms |
+  | call-arg | 50 | 36.0% | 62.0% | 5.4 / 7.8 ms | 439 | 36.4% | 85.6% | 2.4 / 5.5 ms |
+  | linetail-ident | 182 | 55.5% | 94.0% | 4.3 / 6.9 ms | 1726 | 68.0% | 98.0% | 1.8 / 4.5 ms |
+  | linetail-selector | 58 | 29.3% | 50.0% | 3.3 / 10.9 ms | 466 | 22.7% | 42.1% | 2.2 / 7.4 ms |
+  | **all** | **530** | **52.1%** | **85.8%** | 4.3 / 8.2 ms | **4823** | **58.2%** | **91.6%** | 1.9 / 5.2 ms |
+
+  The real-Tour run (gopls live, 111 programs) takes about 18 s.
+- **Reading the numbers:** empty-prefix cases (`linetail-selector`, short
+  identifiers, `call-arg`) are inherently ambiguous; gopls ranks package
+  members alphabetically when it has no expected type (`fmt.|` puts
+  `Println` 16th). So "match gopls" is the target, not 100%.
+- **Open:** no regression gate for lsplite yet (phase 4 should record its own
+  numbers and fail on drops); no keyword, snippet or deep-completion cases;
+  a Tour baseline is not recorded (it needs the x/website sources).
 
 ### Phase 4: Completion
 1. Candidates: innermost scope and parents (`Scope.Innermost`, `LookupParent`);

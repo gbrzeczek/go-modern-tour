@@ -20,6 +20,8 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: cd web && npm ci
       - run: make test
+      - name: Completion oracle (live gopls must match the recorded baseline)
+        run: make harness-full
       - run: make build
       - name: Report bundle sizes
         run: ls -la web/dist/assets

@@ -1,8 +1,10 @@
 GOROOT := $(shell go env GOROOT)
 WASM_OUT := web/src/lsp/analysis.wasm
 TYPEDATA_OUT := web/src/lsp/typedata.bin
+GOPLS_VERSION := v0.20.0
+GOPLS := $(shell go env GOPATH)/bin/gopls
 
-.PHONY: setup wasm dev build test check clean
+.PHONY: setup wasm dev build test check clean gopls baseline harness-full
 
 setup: ## install JS deps and build the WASM language server
 	cd web && npm ci
@@ -22,7 +24,18 @@ build: wasm ## production build into web/dist
 test: wasm ## Go unit tests + TS typecheck (wasm first: the worker imports its outputs)
 	cd analysis && go vet ./... && go test ./...
 	cd analysis && GOOS=js GOARCH=wasm go vet ./cmd/analysis
+	cd analysis && go run ./cmd/complharness
 	cd web && npm run typecheck
+
+gopls: ## install the gopls release the completion baseline was recorded with
+	GOTOOLCHAIN=local go install golang.org/x/tools/gopls@$(GOPLS_VERSION)
+
+baseline: gopls ## rerun gopls on the completion cases and rewrite the baseline
+	cd analysis && go run ./cmd/complharness -gopls $(GOPLS) -update
+
+harness-full: wasm gopls ## completion harness with live gopls (+ the real Tour if TOUR_DIR is set)
+	cd analysis && go run ./cmd/complharness -gopls $(GOPLS) -strict
+	@if [ -n "$(TOUR_DIR)" ]; then cd analysis && go run ./cmd/complharness -gopls $(GOPLS) -tour "$(TOUR_DIR)"; fi
 
 check: test build
 

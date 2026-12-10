@@ -54,3 +54,15 @@ func TestLifecycleAndFormatting(t *testing.T) {
 		t.Fatalf("incremental change not applied: %q", s.docs["file:///main.go"])
 	}
 }
+
+func TestCompletionPlumbing(t *testing.T) {
+	s := New(func(string) {})
+	if r := s.Handle(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`); !strings.Contains(r, `"completionProvider"`) {
+		t.Fatalf("completionProvider not advertised: %s", r)
+	}
+	s.Handle(`{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///main.go","text":"package main\nfunc main(){fmt.}\n"}}}`)
+	r := s.Handle(`{"jsonrpc":"2.0","id":2,"method":"textDocument/completion","params":{"textDocument":{"uri":"file:///main.go"},"position":{"line":1,"character":16}}}`)
+	if r != `{"jsonrpc":"2.0","id":2,"result":{"isIncomplete":false,"items":[]}}` {
+		t.Fatalf("unexpected completion response: %s", r)
+	}
+}

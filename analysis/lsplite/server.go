@@ -81,6 +81,7 @@ func (s *Server) Handle(msg string) string {
 				"textDocumentSync":           1, // full document sync
 				"documentFormattingProvider": true,
 				"codeActionProvider":         map[string]any{"codeActionKinds": []string{"quickfix"}},
+				"completionProvider":         map[string]any{"triggerCharacters": []string{"."}},
 				"positionEncoding":           "utf-16",
 			},
 			"serverInfo": map[string]any{"name": "lsplite", "version": "0.0.1"},
@@ -134,6 +135,13 @@ func (s *Server) Handle(msg string) string {
 		}
 		json.Unmarshal(req.Params, &p)
 		return s.reply(req.ID, s.codeActions(p.TextDocument.URI, p.Range), nil)
+	case "textDocument/completion":
+		var p struct {
+			TextDocument textDocumentItem `json:"textDocument"`
+			Position     Position         `json:"position"`
+		}
+		json.Unmarshal(req.Params, &p)
+		return s.reply(req.ID, s.complete(p.TextDocument.URI, p.Position), nil)
 	case "textDocument/formatting":
 		var p struct {
 			TextDocument textDocumentItem `json:"textDocument"`
@@ -212,4 +220,23 @@ func (s *Server) codeActions(uri string, r Range) []any {
 
 func before(a, b Position) bool {
 	return a.Line < b.Line || a.Line == b.Line && a.Character < b.Character
+}
+
+// CompletionList is the result of textDocument/completion.
+type CompletionList struct {
+	IsIncomplete bool             `json:"isIncomplete"`
+	Items        []CompletionItem `json:"items"`
+}
+
+type CompletionItem struct {
+	Label    string `json:"label"`
+	Kind     int    `json:"kind,omitempty"`
+	Detail   string `json:"detail,omitempty"`
+	SortText string `json:"sortText,omitempty"`
+}
+
+// complete returns completion candidates at pos. Not implemented yet (phase
+// 4): the list is always empty. internal/complharness measures it.
+func (s *Server) complete(uri string, pos Position) CompletionList {
+	return CompletionList{Items: []CompletionItem{}}
 }

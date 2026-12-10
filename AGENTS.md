@@ -10,7 +10,8 @@ starting a feature, and update it when a phase lands or a decision changes.
   natively); `cmd/analysis/` is the WASM entry point (`js && wasm` build tag);
   `typedata/` is the type-data archive format; `cmd/gendata/` +
   `internal/gendata/` generate it (the importable package list is
-  `gendata.Packages`).
+  `gendata.Packages`); `cmd/complharness/` + `internal/complharness/` are the
+  completion test harness (lsplite vs a recorded gopls baseline).
 - `web/`: Vite + SolidJS 1.x + CodeMirror 6. `src/lsp/` (worker + transport),
   `src/editor/` (editor setup, keymaps, themes), `src/runner.ts`, `src/content/`.
 - `docs/`: plan and design notes.
@@ -23,6 +24,8 @@ make dev     # dev server on :5173 (rebuilds WASM first)
 make test    # builds the WASM, then go vet, go test, wasm vet, TS typecheck — run before every commit
 make build   # production bundle
 make wasm    # after any change under analysis/ (also regenerates typedata.bin)
+make baseline      # after changing the corpus or the case generator: installs gopls v0.20.0, rewrites the gopls baseline
+make harness-full  # live gopls must match the baseline (CI runs this); add TOUR_DIR=... for the real Tour
 ```
 
 Optional checks:
@@ -30,6 +33,8 @@ Optional checks:
 ```bash
 # Every real Tour program vs the compiler (needs the x/website sources):
 TOUR_DIR=$(go env GOMODCACHE)/golang.org/x/website@<version>/_content/tour go test ./lsplite -run TourCorpus
+# Completion harness with per-case ranks (gopls vs lsplite):
+cd analysis && go run ./cmd/complharness -v
 # Check latency in WASM (env -i: wasm_exec rejects a large environment):
 env -i PATH="$PATH" HOME="$HOME" GOOS=js GOARCH=wasm go test -exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec" -run '^$' -bench . ./lsplite
 ```
@@ -44,6 +49,10 @@ env -i PATH="$PATH" HOME="$HOME" GOOS=js GOARCH=wasm go test -exec="$(go env GOR
   `brokenPrograms` in `lsplite/check_test.go` for every new error case; the
   test compares against `go build`. Lesson programs live in
   `web/src/content/code/*.go` and must check clean.
+- Completion quality is measured by `internal/complharness`: never lower
+  lsplite's numbers in the `make test` report without saying why. Changing a
+  lesson program or `lsplite/testdata/valid` changes the case set, so run
+  `make baseline` and commit `internal/complharness/testdata/gopls-baseline.json`.
 - Quick fixes travel in `Diagnostic.data.fixes` (see `web/src/lsp/diagnostics.ts`);
   also serve them from `textDocument/codeAction`.
 - LSP positions are UTF-16. Always convert with `lsplite.OffsetOf` /
