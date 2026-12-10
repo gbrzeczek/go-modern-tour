@@ -9,6 +9,7 @@ import { formatDocument, formatKeymap } from "@codemirror/lsp-client";
 import type { LSPClient } from "@codemirror/lsp-client";
 import { themeExtension } from "./themes";
 import { FILE_URI } from "../lsp/client";
+import { goCompletion } from "../lsp/completion";
 
 export interface EditorCommands {
   run(): void;
@@ -40,6 +41,7 @@ export class TourEditor {
           indentUnit.of("\t"),
           EditorState.tabSize.of(4),
           go(),
+          goCompletion(), // replaces lsp-client's and lang-go's sources
           client.plugin(FILE_URI, "go"),
           this.themeC.of(themeExtension(opts.theme)),
         ],
