@@ -5,19 +5,25 @@
 // the editor (from the lesson text), before the editor chunk has loaded.
 import { keyName } from "w3c-keyname";
 
-export type AppCommand = "run" | "check" | "format" | "rename" | "next" | "prev" | "toc" | "reset" | "help";
+export type AppCommand = "run" | "check" | "format" | "rename" | "hover" | "next" | "prev" | "toc" | "reset" | "help";
+/** Commands served by the language-server chunk: editor only, no-ops until it loads. */
+export const lspCommands = ["format", "rename", "hover"] as const;
+export type LspCommand = (typeof lspCommands)[number];
+export const isLspCommand = (c: AppCommand): c is LspCommand => (lspCommands as readonly string[]).includes(c);
 export type Keymap = Record<AppCommand, string[]>;
 
-export const commands: { id: AppCommand; label: string; ex?: string; editorOnly?: boolean }[] = [
-  { id: "run", label: "Run the program", ex: ":run" },
-  { id: "check", label: "Check the exercise (exercise pages)", ex: ":check" },
-  { id: "format", label: "Format (gofmt)", ex: ":format", editorOnly: true },
+/** `vim` is the vim ex command or normal-mode key, shown on the sheet. */
+export const commands: { id: AppCommand; label: string; vim?: string; editorOnly?: boolean }[] = [
+  { id: "run", label: "Run the program", vim: ":run" },
+  { id: "check", label: "Check the exercise (exercise pages)", vim: ":check" },
+  { id: "format", label: "Format (gofmt)", vim: ":format", editorOnly: true },
   { id: "rename", label: "Rename the identifier under the cursor", editorOnly: true },
-  { id: "next", label: "Next page", ex: ":next" },
-  { id: "prev", label: "Previous page", ex: ":prev" },
-  { id: "toc", label: "Lesson list", ex: ":toc" },
-  { id: "reset", label: "Reset the page's program", ex: ":reset" },
-  { id: "help", label: "Keyboard shortcuts (this sheet)", ex: ":keys" },
+  { id: "hover", label: "Show documentation for the identifier under the cursor", vim: "K", editorOnly: true },
+  { id: "next", label: "Next page", vim: ":next" },
+  { id: "prev", label: "Previous page", vim: ":prev" },
+  { id: "toc", label: "Lesson list", vim: ":toc" },
+  { id: "reset", label: "Reset the page's program", vim: ":reset" },
+  { id: "help", label: "Keyboard shortcuts (this sheet)", vim: ":keys" },
 ];
 
 export const defaultKeys: Keymap = {
@@ -25,6 +31,7 @@ export const defaultKeys: Keymap = {
   check: ["Mod-Shift-Enter"],
   format: ["Shift-Alt-f"],
   rename: ["F2"],
+  hover: ["Alt-k"],
   next: ["Alt-ArrowRight"],
   prev: ["Alt-ArrowLeft"],
   toc: [],

@@ -3,7 +3,7 @@
 // them. Within it, two parts load later still, each in its own chunk:
 //  - vim (only when enabled; it never waits for the language server),
 //  - the language-server client (lsp.ts): completion, hover, diagnostics,
-//    formatting, rename. Highlighting works before it arrives.
+//    formatting, rename, hover from the keyboard. Highlighting works before it arrives.
 import { EditorView, keymap, type KeyBinding } from "@codemirror/view";
 import { Compartment, EditorState, Prec, type Extension } from "@codemirror/state";
 import { basicSetup } from "codemirror";
@@ -11,12 +11,10 @@ import { indentWithTab } from "@codemirror/commands";
 import { go } from "@codemirror/lang-go";
 import { indentUnit } from "@codemirror/language";
 import { themeExtension } from "./themes";
-import type { AppCommand, Keymap } from "../keys";
+import { isLspCommand, type AppCommand, type Keymap, type LspCommand } from "../keys";
 
 /** App commands the editor's keys and vim ex commands call. */
 export type EditorCommands = Record<Exclude<AppCommand, LspCommand>, () => void>;
-/** Commands served by the language-server chunk (no-ops until it loads). */
-type LspCommand = "format" | "rename";
 export type LspActions = Record<LspCommand, (view: EditorView) => boolean>;
 
 type VimModule = typeof import("@replit/codemirror-vim");
@@ -62,7 +60,7 @@ export class TourEditor {
     const bindings: KeyBinding[] = [];
     for (const [cmd, list] of Object.entries(keys) as [AppCommand, string[]][]) {
       const run =
-        cmd === "format" || cmd === "rename"
+        isLspCommand(cmd)
           ? (view: EditorView) => this.lsp?.[cmd](view) ?? false
           : () => (this.cmds[cmd](), true);
       for (const key of list) bindings.push({ key, run, preventDefault: true });
@@ -108,6 +106,9 @@ export class TourEditor {
     Vim.defineEx("toc", "to", () => c.toc());
     Vim.defineEx("keys", "ke", () => c.help());
     Vim.defineEx("format", "fo", () => this.lsp?.format(this.view));
+    // K, as in vim (keywordprg) and most vim LSP setups: docs under the cursor.
+    Vim.defineAction("lspHover", () => void this.lsp?.hover(this.view));
+    Vim.mapCommand("K", "action", "lspHover", {}, { context: "normal" });
   }
 
   setKeys(keys: Keymap) {

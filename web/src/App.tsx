@@ -3,7 +3,7 @@ import { chapterEntry, loadChapter, pageHash, pageIndex, pages, parsePageHash, p
 import { Toc } from "./Toc";
 import type { TourEditor } from "./editor/editor";
 import { chromeVars, palettes } from "./editor/palettes";
-import { commandFor, display, loadKeys, saveKeys, type AppCommand } from "./keys";
+import { commandFor, display, isLspCommand, loadKeys, saveKeys, type AppCommand, type LspCommand } from "./keys";
 import { loadProgress, markPassed, markVisited, progress, progressKey } from "./progress";
 import { registerServiceWorker } from "./sw/register";
 import { runOnPlayground, splitImages, type RunEvent } from "./runner";
@@ -175,7 +175,7 @@ export function App() {
     setEditorText(p.code ?? "");
   };
 
-  const actions: Record<Exclude<AppCommand, "format" | "rename">, () => void> = {
+  const actions: Record<Exclude<AppCommand, LspCommand>, () => void> = {
     run,
     check,
     next,
@@ -224,7 +224,7 @@ export function App() {
       if (e.defaultPrevented || helpOpen() || t.closest?.(".cm-editor, input, select, textarea")) return;
       if (e.key === "?" && !e.ctrlKey && !e.metaKey && !e.altKey) return (e.preventDefault(), setHelpOpen(true));
       const cmd = commandFor(keys(), e);
-      if (cmd && cmd !== "format" && cmd !== "rename") (e.preventDefault(), actions[cmd]());
+      if (cmd && !isLspCommand(cmd)) (e.preventDefault(), actions[cmd]());
     };
     window.addEventListener("hashchange", onHash);
     window.addEventListener("keydown", onKey);

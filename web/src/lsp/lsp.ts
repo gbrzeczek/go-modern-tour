@@ -5,12 +5,13 @@ import type { Extension } from "@codemirror/state";
 import type { LspActions } from "../editor/editor";
 import { createLSPClient, FILE_URI } from "./client";
 import { goCompletion } from "./completion";
+import { keyboardHover, showHover } from "./hover";
 
-/** Starts the worker and returns the editor extension plus format/rename. */
+/** Starts the worker and returns the editor extension plus format/rename/hover. */
 export function lspExtension(): { extension: Extension; actions: LspActions } {
   const client = createLSPClient();
   return {
-    extension: [goCompletion(), client.plugin(FILE_URI, "go")],
-    actions: { format: formatDocument, rename: renameSymbol },
+    extension: [goCompletion(), client.plugin(FILE_URI, "go"), keyboardHover],
+    actions: { format: formatDocument, rename: renameSymbol, hover: showHover },
   };
 }

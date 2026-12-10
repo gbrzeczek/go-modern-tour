@@ -721,8 +721,12 @@ through `Server.Handle`; check the response size and latency in WASM.
   format/rename keys: format (`Shift-Alt-F`) and rename (`F2`) are app
   commands now, bound through the app's keymap (`keys.ts`, so they can be
   rebound), and do nothing until the LSP chunk is in.
+- **Hover from the keyboard** (`lsp/hover.ts`): lsp-client's hover only
+  answers the mouse, so the app command `hover` (`Alt-K`, rebindable; `K`
+  in vim normal mode) asks for `textDocument/hover` at the cursor and shows
+  the same tooltip. Escape, an edit or a cursor move closes it.
 - App shortcuts also work outside the editor (from the lesson text) for
-  every command except format and rename; `keys.ts` matches key presses
+  every command except format, rename and hover; `keys.ts` matches key presses
   the way CodeMirror names keys (`w3c-keyname`, now a direct dependency).
 - **Size check:** `npm run build` ends with `scripts/sizes.mjs`, which
   prints every chunk's gzip -9 size and fails if first paint (the entry

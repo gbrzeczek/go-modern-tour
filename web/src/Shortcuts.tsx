@@ -92,8 +92,8 @@ export default function Shortcuts(props: { keys: Keymap; onChange: (k: Keymap) =
                     </div>
                   </td>
                   <td>
-                    <Show when={c.ex}>
-                      <code>{c.ex}</code>
+                    <Show when={c.vim}>
+                      <code>{c.vim}</code>
                     </Show>
                   </td>
                 </tr>
