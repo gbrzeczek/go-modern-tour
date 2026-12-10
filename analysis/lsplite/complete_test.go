@@ -3,6 +3,7 @@ package lsplite
 import (
 	"encoding/json"
 	"fmt"
+	"go/types"
 	"os"
 	"slices"
 	"strings"
@@ -24,7 +25,7 @@ func completeAt(t *testing.T, src string) []CompletionItem {
 	if err := s.SetTypeData(archive); err != nil {
 		t.Fatal(err)
 	}
-	s.Handle(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
+	s.Handle(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{"textDocument":{"completion":{"completionItem":{"snippetSupport":true}}}}}}`)
 	open, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "method": "textDocument/didOpen",
 		"params": map[string]any{"textDocument": map[string]any{"uri": "file:///main.go", "text": text}}})
 	s.Handle(string(open))
@@ -86,6 +87,16 @@ func TestComplete(t *testing.T) {
 			first: []string{"p"}},
 		{name: "UTF-16 columns", src: "func main() {\n\ts := \"🌍é\"; fmt.Pri|\n\t_ = s\n}\n",
 			first: []string{"Print"}},
+		{name: "deep: a field by its name", src: "func main() {\n\tt := T{}\n\tsay(Na|)\n}\n",
+			first: []string{"t.Name"}},
+		{name: "deep: not when typing the root", src: "func main() {\n\tt := T{}\n\tsay(t|)\n}\n",
+			first: []string{"t"}, not: []string{"t.Name"}},
+		{name: "deep: not through a package", src: "func main() {\n\tfmt.Println(Fo|)\n}\n",
+			has: []string{"fmt.Formatter"}, not: []string{"time.Now().Format"}},
+		{name: "results must fill the left side", src: "func main() {\n\tch := ma|\n\t_ = ch\n}\n",
+			first: []string{"make"}},
+		{name: "keyword at an unfinished block", src: "func main() {\n\tf|\n\t\tsay(\"x\")\n\t}\n}\n",
+			has: []string{"for"}, not: []string{"struct"}},
 		{name: "comment", src: "func main() {\n\t// fmt.|\n}\n"},
 		{name: "string", src: "func main() {\n\t_ = \"fmt.|\"\n}\n"},
 	}
@@ -125,31 +136,88 @@ func TestCompleteItemFields(t *testing.T) {
 
 // BenchmarkComplete measures what the editor does per keystroke with the
 // completion list open: didChange, then completion (warm import cache).
-func BenchmarkComplete(b *testing.B) {
-	src := "package main\n\nimport (\n\t\"fmt\"\n\t\"strings\"\n)\n\nfunc main() {\n\tfor _, w := range strings.Fields(\"a b\") {\n\t\tfmt.Println(strings.|\n\t}\n}\n"
-	data, err := os.ReadFile("../../web/src/lsp/typedata.bin")
-	if err != nil {
-		b.Skip("run `make wasm` first:", err)
+// "selector" has nothing typed after strings.; "prefix" types "Va" in a
+// program with ten imports, which runs the deep search.
+func TestCompleteSnippets(t *testing.T) {
+	const pre = "package main\n\nimport (\n\t\"fmt\"\n\t\"time\"\n)\n\nfunc main() {\n\t"
+	for _, tc := range []struct{ src, label, insert string }{
+		{"fmt.Printl|\n}\n", "Println", "Println(${1:})"},
+		{"_ = time.No|\n}\n", "Now", "Now()"},
+		{"_ = le|\n}\n", "len", "len(${1:})"},
+		{"fmt.Printl|(\"x\")\n}\n", "Println", ""},        // the parentheses are there
+		{"var d time.Dur|\n\t_ = d\n}\n", "Duration", ""}, // not a function
+	} {
+		items := completeAt(t, pre+tc.src)
+		i := slices.IndexFunc(items, func(it CompletionItem) bool { return it.Label == tc.label })
+		if i < 0 {
+			t.Errorf("%q: no %s in %q", tc.src, tc.label, labels(items))
+			continue
+		}
+		it := items[i]
+		wantFormat := snippetFormat
+		if tc.insert == "" {
+			wantFormat = 0
+		}
+		if it.InsertText != tc.insert || it.InsertTextFormat != wantFormat {
+			t.Errorf("%q: %s inserts %q (format %d), want %q", tc.src, tc.label, it.InsertText, it.InsertTextFormat, tc.insert)
+		}
 	}
-	s := New(func(string) {})
-	if err := s.SetTypeData(data); err != nil {
+	// Without the client capability, plain text.
+	imp := testImporter(t)
+	src := pre + "fmt.Printl\n}\n"
+	items := Complete(src, strings.Index(src, "Printl")+6, imp, nil, CompletionOptions{})
+	if len(items) == 0 || items[0].InsertText != "" {
+		t.Errorf("snippet without the capability: %+v", items[:min(1, len(items))])
+	}
+}
+
+func TestIsRangeable(t *testing.T) {
+	b := types.Typ[types.Bool]
+	yield := types.NewSignatureType(nil, nil, nil, types.NewTuple(types.NewParam(0, nil, "v", types.Typ[types.Int])), types.NewTuple(types.NewParam(0, nil, "", b)), false)
+	iter := types.NewSignatureType(nil, nil, nil, types.NewTuple(types.NewParam(0, nil, "yield", yield)), nil, false)
+	sortLike := types.NewSignatureType(nil, nil, nil, types.NewTuple(types.NewParam(0, nil, "x", types.NewSlice(b))), nil, false)
+	if !isRangeable(iter) || isRangeable(sortLike) || !isRangeable(types.NewSlice(b)) || isRangeable(b) {
+		t.Error("isRangeable: want iterators and slices only")
+	}
+}
+
+func BenchmarkComplete(b *testing.B) {
+	tour, err := os.ReadFile("testdata/valid/tour.go")
+	if err != nil {
 		b.Fatal(err)
 	}
-	cursor := strings.Index(src, "|")
-	text := src[:cursor] + src[cursor+1:]
-	change, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "method": "textDocument/didChange",
-		"params": map[string]any{"textDocument": map[string]any{"uri": "file:///main.go"},
-			"contentChanges": []map[string]any{{"text": text}}}})
-	pos := PositionOf(text, cursor)
-	req := fmt.Sprintf(`{"jsonrpc":"2.0","id":2,"method":"textDocument/completion","params":{"textDocument":{"uri":"file:///main.go"},"position":{"line":%d,"character":%d}}}`, pos.Line, pos.Character)
-	s.Handle(string(change))
-	if r := s.Handle(req); !strings.Contains(r, `"Fields"`) {
-		b.Fatalf("unexpected response %s", r)
-	}
-	b.ResetTimer()
-	for range b.N {
-		s.Handle(string(change))
-		s.Handle(req)
+	prefix := strings.Replace(string(tour), "\tpic.Show(Pic)\n", "\tpic.Show(Pic)\n\tfmt.Println(Va|)\n", 1)
+	for _, bc := range []struct{ name, src, want string }{
+		{"selector", "package main\n\nimport (\n\t\"fmt\"\n\t\"strings\"\n)\n\nfunc main() {\n\tfor _, w := range strings.Fields(\"a b\") {\n\t\tfmt.Println(strings.|\n\t}\n}\n", `"Fields"`},
+		{"prefix", prefix, `"label"`},
+	} {
+		b.Run(bc.name, func(b *testing.B) {
+			data, err := os.ReadFile("../../web/src/lsp/typedata.bin")
+			if err != nil {
+				b.Skip("run `make wasm` first:", err)
+			}
+			s := New(func(string) {})
+			if err := s.SetTypeData(data); err != nil {
+				b.Fatal(err)
+			}
+			s.Handle(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{"textDocument":{"completion":{"completionItem":{"snippetSupport":true}}}}}}`)
+			cursor := strings.Index(bc.src, "|")
+			text := bc.src[:cursor] + bc.src[cursor+1:]
+			change, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "method": "textDocument/didChange",
+				"params": map[string]any{"textDocument": map[string]any{"uri": "file:///main.go"},
+					"contentChanges": []map[string]any{{"text": text}}}})
+			pos := PositionOf(text, cursor)
+			req := fmt.Sprintf(`{"jsonrpc":"2.0","id":2,"method":"textDocument/completion","params":{"textDocument":{"uri":"file:///main.go"},"position":{"line":%d,"character":%d}}}`, pos.Line, pos.Character)
+			s.Handle(string(change))
+			if r := s.Handle(req); !strings.Contains(r, bc.want) {
+				b.Fatalf("unexpected response %s", r)
+			}
+			b.ResetTimer()
+			for range b.N {
+				s.Handle(string(change))
+				s.Handle(req)
+			}
+		})
 	}
 }
 
@@ -175,8 +243,22 @@ func TestCompleteEveryOffset(t *testing.T) {
 						t.Fatalf("offset %d (%v): panic: %v", off, PositionOf(text, off), p)
 					}
 				}()
-				Complete(text, off, imp, nil)
+				Complete(text, off, imp, nil, CompletionOptions{})
 			}()
+		}
+	}
+}
+
+func TestCompleteTypeFromContext(t *testing.T) {
+	const pre = "package main\n\nfunc main() {\n\tp := make([][]uint8, 2)\n\t"
+	for _, tc := range []struct{ src, first string }{
+		{"p[0] = make([]ui|, 3)\n}\n", "uint8"},
+		{"var m map[string]int = map[st|]int{}\n\t_, _ = m, p\n}\n", "string"},
+		{"var q *int = new(i|)\n\t_, _ = q, p\n}\n", "int"},
+	} {
+		got := labels(completeAt(t, pre+tc.src))
+		if len(got) == 0 || got[0] != tc.first {
+			t.Errorf("%q: want %s first, got %q", tc.src, tc.first, got[:min(len(got), 5)])
 		}
 	}
 }

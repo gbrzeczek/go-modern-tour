@@ -49,6 +49,13 @@ func main() {
 	t := T{Name: "héllo"}
 	fmt.Println(t.Name, len(t.Name))
 }
+
+func get(t T) string {
+	if t.Name == "" {
+		return t.Name
+	}
+	return ""
+}
 `
 
 func TestGenerate(t *testing.T) {
@@ -69,6 +76,11 @@ func TestGenerate(t *testing.T) {
 		{"s.go:8:7:ident", "T", "\tt := |{Name: \"héllo\"}"},
 		{"s.go:8:11:selector-field", "", ""}, // composite literal key is a plain ident
 		{"s.go:8:11:ident", "Name", "\tt := T{Na|: \"héllo\"}"},
+		{"s.go:13:3:keyword", "if", "\ti|"},
+		{"s.go:14:6:keyword", "return", "\t\tret|"},
+		{"s.go:9:16:deep", "t.Name", "\tfmt.Println(Na|, len(t.Name))"},
+		{"s.go:9:9:call-snippet", "Println", "\tfmt.Pri|"},
+		{"s.go:9:23:call-snippet", "len", "\tfmt.Println(t.Name, l|"},
 	}
 	for _, w := range want {
 		c, ok := byID[w.id]
@@ -112,11 +124,12 @@ func TestGenerate(t *testing.T) {
 }
 
 func TestParseCompletion(t *testing.T) {
-	for raw, want := range map[string][]string{
+	for raw, want := range map[string][]Item{
 		`null`:                          nil,
-		`[{"label":"b"},{"label":"a"}]`: {"a", "b"},
-		`{"isIncomplete":false,"items":[{"label":"x","sortText":"2"},{"label":"y","sortText":"1"}]}`: {"y", "x"},
+		`[{"label":"b"},{"label":"a"}]`: {{"a", "a"}, {"b", "b"}},
+		`{"isIncomplete":false,"items":[{"label":"x","sortText":"2"},{"label":"y","sortText":"1"}]}`: {{"y", "y"}, {"x", "x"}},
 		`{"items":[]}`: {},
+		`[{"label":"return ","insertText":"return "},{"label":"f","textEdit":{"newText":"f($1)"},"insertText":"f"}]`: {{"f", "f($1)"}, {"return", "return "}},
 	} {
 		got, err := parseCompletion(json.RawMessage(raw))
 		if err != nil || !reflect.DeepEqual(got, want) {
@@ -125,9 +138,9 @@ func TestParseCompletion(t *testing.T) {
 	}
 }
 
-type fakeCompleter func(string, lsplite.Position) ([]string, error)
+type fakeCompleter func(string, lsplite.Position) ([]Item, error)
 
-func (f fakeCompleter) Complete(text string, pos lsplite.Position) ([]string, error) {
+func (f fakeCompleter) Complete(text string, pos lsplite.Position) ([]Item, error) {
 	return f(text, pos)
 }
 
@@ -137,9 +150,11 @@ func TestRunScoring(t *testing.T) {
 		{File: "f", Kind: KindIdent, Offset: 1, Pos: lsplite.Position{Character: 1}, Expected: "c"},
 		{File: "f", Kind: KindCallArg, Offset: 2, Pos: lsplite.Position{Character: 2}, Expected: "z"},
 		{File: "f", Kind: KindCallArg, Offset: 3, Pos: lsplite.Position{Character: 3}, Expected: "z"},
+		{File: "f", Kind: KindCallSnippet, Offset: 4, Pos: lsplite.Position{Character: 4}, Expected: "a"},
+		{File: "f", Kind: KindCallSnippet, Offset: 5, Pos: lsplite.Position{Character: 5}, Expected: "b"},
 	}
 	n := 0
-	rs := Run(fakeCompleter(func(string, lsplite.Position) ([]string, error) {
+	rs := Run(fakeCompleter(func(string, lsplite.Position) ([]Item, error) {
 		n++
 		switch n {
 		case 3:
@@ -147,10 +162,13 @@ func TestRunScoring(t *testing.T) {
 		case 4:
 			return nil, crashError{"panic"}
 		}
-		return []string{"a", "b", "c"}, nil
+		return []Item{{"a", "a(${1:})"}, {"b", "b"}, {"c", "c"}}, nil
 	}), cases)
+	if rs[4].Rank != 0 || rs[4].Insert != "a(${1:})" || rs[5].Rank != -1 {
+		t.Errorf("call snippets scored wrong: %+v %+v", rs[4], rs[5])
+	}
 	s := Summarize(rs)
-	if s.N != 4 || s.Top1 != 1 || s.Top5 != 2 || s.Errors != 2 || s.Crashes != 1 {
+	if s.N != 6 || s.Top1 != 2 || s.Top5 != 3 || s.Errors != 2 || s.Crashes != 1 {
 		t.Fatalf("unexpected stats %+v", s)
 	}
 	var buf bytes.Buffer

@@ -100,11 +100,7 @@ func StartGopls(path string, goSum []byte) (*Gopls, error) {
 		"rootUri":               "file://" + filepath.ToSlash(dir),
 		"workspaceFolders":      []map[string]any{{"uri": "file://" + filepath.ToSlash(dir), "name": "tourcheck"}},
 		"initializationOptions": GoplsSettings,
-		"capabilities": map[string]any{
-			"textDocument": map[string]any{
-				"completion": map[string]any{"completionItem": map[string]any{"snippetSupport": false}},
-			},
-		},
+		"capabilities":          clientCapabilities,
 	})
 	if err != nil {
 		g.Close()
@@ -197,7 +193,7 @@ func (g *Gopls) call(method string, params any) (json.RawMessage, error) {
 	}
 }
 
-func (g *Gopls) Complete(text string, pos lsplite.Position) ([]string, error) {
+func (g *Gopls) Complete(text string, pos lsplite.Position) ([]Item, error) {
 	g.version++
 	err := g.notify("textDocument/didChange", map[string]any{
 		"textDocument":   map[string]any{"uri": g.uri, "version": g.version},

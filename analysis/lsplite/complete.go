@@ -7,6 +7,7 @@ import (
 	"go/scanner"
 	"go/token"
 	"go/types"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -49,32 +50,51 @@ const (
 const maxItems = 100
 
 type candidate struct {
-	obj   types.Object // nil for keywords
-	label string
-	score float64
+	obj         types.Object // nil for keywords
+	label       string
+	score       float64
+	path        []types.Object // deep completion: objects selected before obj
+	invoked     uint64         // bit i: path[i] is called, as in a.f().g
+	addressable bool
+}
+
+// maxDeepItems is how many deep candidates (a.b) are kept, as in gopls.
+const maxDeepItems = 3
+
+// maxSearched bounds the deep search (gopls bounds it by time instead).
+const maxSearched = 20000
+
+// CompletionOptions are the client's capabilities that change the items.
+type CompletionOptions struct {
+	Snippets bool // complete calls as name(|) when the client supports snippets
 }
 
 // completer holds the state of one completion request.
 type completer struct {
-	a       *Analysis
-	pos     token.Pos             // cursor
-	path    []ast.Node            // innermost first; path[0] is the identifier at the cursor
-	ident   *ast.Ident            // identifier being completed (may be the placeholder)
-	expr    ast.Expr              // ident, or the selector expression whose Sel is ident
-	exp     types.Type            // expected type at the cursor, nil if unknown
-	want    func(types.Type) bool // a coarser expectation when exp is nil
-	member  string                // the selector after the cursor: x.member
-	inType  bool                  // the cursor is where a type is expected
-	constr  *types.Interface      // ... a type argument with this constraint
-	inDecl  bool                  // ... directly in a type declaration
-	matcher *fuzzy.Matcher
-	items   []candidate
-	seen    map[string]bool
+	a         *Analysis
+	pos       token.Pos             // cursor
+	path      []ast.Node            // innermost first; path[0] is the identifier at the cursor
+	ident     *ast.Ident            // identifier being completed (may be the placeholder)
+	expr      ast.Expr              // ident, or the selector expression whose Sel is ident
+	exp       types.Type            // expected type at the cursor, nil if unknown
+	want      func(types.Type) bool // a coarser expectation when exp is nil
+	member    string                // the selector after the cursor: x.member
+	inType    bool                  // the cursor is where a type is expected
+	constr    *types.Interface      // ... a type argument with this constraint
+	typeWant  types.Type            // ... this type, known from the context (p = make([]▮, n))
+	inDecl    bool                  // ... directly in a type declaration
+	matcher   *fuzzy.Matcher
+	prefix    string // typed part of the identifier
+	assignees int    // x, y := ▮ or var x, y = ▮: the number of variables
+	items     []candidate
+	seen      map[string]bool
+	queue     []candidate // top-level candidates for deepSearch
+	deep      [maxDeepItems]float64
 }
 
 // Complete returns the completion items at byte offset off of src, best
 // first. last, if non-nil, is a check of src that can be reused.
-func Complete(src string, off int, imp types.Importer, last *Analysis) []CompletionItem {
+func Complete(src string, off int, imp types.Importer, last *Analysis, opts CompletionOptions) []CompletionItem {
 	items := []CompletionItem{}
 	if imp == nil {
 		return items
@@ -99,6 +119,8 @@ func Complete(src string, off int, imp types.Importer, last *Analysis) []Complet
 	if start < off && unicode.IsDigit(rune(src[start])) {
 		return items // a number literal
 	}
+	// Call parentheses already follow: don't insert another pair.
+	hasParens := strings.HasPrefix(src[end:], "(")
 
 	// Mid-edit recovery (a): with nothing typed yet, insert a placeholder
 	// identifier so that `fmt.|` or `f(|)` parse as `fmt._` and `f(_)`.
@@ -124,6 +146,7 @@ func Complete(src string, off int, imp types.Importer, last *Analysis) []Complet
 		a:       a,
 		pos:     tf.Pos(off),
 		matcher: fuzzy.NewMatcher(src[start:off]),
+		prefix:  src[start:off],
 		seen:    map[string]bool{},
 	}
 	if c.inCommentOrString() {
@@ -146,17 +169,20 @@ func Complete(src string, off int, imp types.Importer, last *Analysis) []Complet
 			c.exp = c.expectedType(1)
 		}
 		c.selector(sel)
+		c.deepSearch()
 	} else if kv, ok := path[1].(*ast.KeyValueExpr); ok && kv.Key == id && c.structLit(2) != nil {
 		// A field name in a struct literal: only the fields.
 		c.structFields(c.structLit(2))
 	} else if c.inType = c.typePosition(0); c.inType {
 		c.lexical()
+		c.deepSearch()
 		if c.constr == nil {
 			c.typeKeywords()
 		}
 	} else {
 		c.exp = c.expectedType(0)
 		c.lexical()
+		c.deepSearch()
 		c.keywords()
 	}
 
@@ -175,6 +201,11 @@ func Complete(src string, off int, imp types.Importer, last *Analysis) []Complet
 		if cand.obj != nil {
 			item.Kind = itemKind(cand.obj)
 			item.Detail = detail(cand.obj, qual)
+			if opts.Snippets && !hasParens {
+				if args, ok := callArgs(cand.obj); ok {
+					item.InsertText, item.InsertTextFormat = cand.label+args, snippetFormat
+				}
+			}
 		}
 		items = append(items, item)
 	}
@@ -212,27 +243,123 @@ func (c *completer) inCommentOrString() bool {
 
 // add scores a candidate against the expected type and the typed prefix and
 // records it if the prefix matches.
-func (c *completer) add(obj types.Object, score float64) {
+// enqueue records a top-level candidate; deepSearch scores it and searches
+// its members. Names already seen (shadowed ones) are skipped.
+func (c *completer) enqueue(obj types.Object, score float64, addressable bool) {
 	name := obj.Name()
 	if name == "_" || c.seen[name] {
 		return
 	}
 	c.seen[name] = true
+	c.queue = append(c.queue, candidate{obj: obj, score: score, addressable: addressable})
+}
+
+// deepSearch scores the queued candidates and, breadth first, the fields,
+// methods and package members reachable from them (a.b, a.b.c, f().x), as
+// gopls's deep completion does. Only the best maxDeepItems deep
+// candidates are kept.
+func (c *completer) deepSearch() {
+	queue := c.queue
+	seen := map[types.Object]bool{}
+	searched := 0
+	for len(queue) > 0 {
+		var next []candidate
+	outer:
+		for _, cand := range queue {
+			obj := cand.obj
+			if len(cand.path) == 0 {
+				if seen[obj] {
+					continue
+				}
+				seen[obj] = true
+			}
+			if !c.accessible(obj) && obj.Pkg() != nil {
+				continue
+			}
+			if c.inType {
+				switch obj.(type) {
+				case *types.TypeName, *types.PkgName:
+				default:
+					continue // only types fit; don't search values for them
+				}
+			}
+			for _, o := range cand.path {
+				if o == obj {
+					continue outer // a cycle
+				}
+			}
+			c.addCandidate(cand)
+			if c.prefix == "" {
+				continue // no deep candidate can be offered (see addCandidate)
+			}
+			if len(cand.path) > 0 {
+				if _, ok := cand.path[0].(*types.PkgName); ok {
+					continue // chains through a package stop at its members
+				}
+			}
+			if searched++; searched > maxSearched {
+				continue
+			}
+			if _, ok := obj.(*types.TypeName); ok || obj.Type() == nil {
+				continue
+			}
+			if v, ok := obj.(*types.Var); ok && v.Embedded() {
+				continue // its fields are already among its parent's
+			}
+			path := append(slices.Clip(cand.path), obj)
+			enq := func(invoked uint64) func(types.Object, float64, bool) {
+				return func(o types.Object, score float64, addressable bool) {
+					next = append(next, candidate{obj: o, score: score, path: path, invoked: invoked, addressable: addressable})
+				}
+			}
+			if sig, ok := obj.Type().Underlying().(*types.Signature); ok && sig.Params().Len() == 0 && sig.Results().Len() == 1 {
+				// f() returning one value: search across the call.
+				c.methodsAndFields(sig.Results().At(0).Type(), false, enq(cand.invoked|1<<len(cand.path)))
+			}
+			if pn, ok := obj.(*types.PkgName); ok {
+				scope := pn.Imported().Scope()
+				for _, name := range scope.Names() {
+					if o := scope.Lookup(name); o.Exported() {
+						enq(cand.invoked)(o, stdScore, false)
+					}
+				}
+			} else {
+				c.methodsAndFields(obj.Type(), cand.addressable, enq(cand.invoked))
+			}
+		}
+		queue = next
+	}
+}
+
+// addCandidate scores a candidate against the expected type and the typed
+// prefix and records it if the prefix matches.
+func (c *completer) addCandidate(cand candidate) {
+	obj, score := cand.obj, cand.score
+	matched := false
 	if c.inType {
 		// Only types (and packages, which may qualify one) fit here; any
 		// type counts as a match.
 		switch obj.(type) {
 		case *types.TypeName:
-			if c.constr == nil || types.Satisfies(obj.Type(), c.constr) {
-				score *= highScore
-			}
+			matched = (c.constr == nil || types.Satisfies(obj.Type(), c.constr)) &&
+				(c.typeWant == nil || types.Identical(obj.Type(), c.typeWant))
 		case *types.PkgName:
 		default:
 			return
 		}
-	} else if c.matches(obj) {
+	} else {
+		matched = c.matches(obj)
+	}
+	if n := c.assignees; n > 0 && !matched {
+		// x, y := f▮: a function whose results can't fill the left side
+		// ranks lower (gopls does the same).
+		if sig, ok := obj.Type().Underlying().(*types.Signature); ok && sig.Results().Len() != n {
+			score /= 2
+		}
+	}
+	if matched {
 		score *= highScore
-		if t := obj.Type(); isUntyped(t) && !types.Identical(t, c.exp) && obj.Parent() != types.Universe {
+		if t := obj.Type(); !c.inType && isUntyped(t) && !types.Identical(t, c.exp) && obj.Parent() != types.Universe {
 			score *= 0.75
 		}
 	}
@@ -244,7 +371,81 @@ func (c *completer) add(obj types.Object, score float64) {
 	if !obj.Exported() && obj.Parent() != types.Universe {
 		score *= 1.1
 	}
-	c.addScored(name, obj, score)
+	if len(cand.path) == 0 {
+		c.addScored(obj.Name(), obj, score)
+		return
+	}
+	// Deep: lower the score with depth, name it by its path, and keep it
+	// only if it is among the best deep candidates so far.
+	penalty := 0.0
+	var label strings.Builder
+	for i, o := range cand.path {
+		penalty++
+		if !o.Exported() {
+			penalty -= 0.1
+		}
+		if _, ok := o.Type().Underlying().(*types.Signature); ok {
+			penalty += 0.1
+		}
+		label.WriteString(o.Name())
+		if cand.invoked&(1<<i) != 0 {
+			label.WriteString("()")
+		}
+		label.WriteByte('.')
+	}
+	label.WriteString(obj.Name())
+	score -= score * penalty / 10
+	// Unlike gopls, offer a.b only when the typed prefix matches b but not
+	// a: "Na" offers t.Name, while "err" (errors.As), "ti" (time.April),
+	// "m" (math.Max) or nothing typed (math.Abs in math.Sqrt(▮)) would
+	// only push the plain candidates down. On the real Tour this keeps
+	// gopls's deep hits and loses fewer plain ones.
+	if c.matcher.Score(obj.Name()) <= 0 || c.matcher.Score(cand.path[0].Name()) > 0 {
+		return
+	}
+	// Chains through a package stop at its members: time.Now().Format for
+	// "f" or image.Black.Convert for "c" are rarely what is meant.
+	if _, ok := cand.path[0].(*types.PkgName); ok && len(cand.path) > 1 {
+		return
+	}
+	m := c.matcher.Score(label.String())
+	if m <= 0 || !c.isHighScore(score*float64(m)) {
+		return
+	}
+	c.items = append(c.items, candidate{obj: obj, label: label.String(), score: score * float64(m)})
+}
+
+// isHighScore reports whether score is among the best maxDeepItems deep
+// scores seen so far, and records it if so.
+func (c *completer) isHighScore(score float64) bool {
+	for i, s := range c.deep {
+		if score <= s {
+			continue
+		}
+		copy(c.deep[i+1:], c.deep[i:len(c.deep)-1])
+		c.deep[i] = score
+		return true
+	}
+	return false
+}
+
+// callArgs returns the snippet that completes a call to obj: "(${1:})", or
+// "()" for a function without parameters (gopls's format without
+// placeholders).
+func callArgs(obj types.Object) (string, bool) {
+	switch obj := obj.(type) {
+	case *types.Func:
+		if obj.Signature().Params().Len() == 0 {
+			return "()", true
+		}
+		return "(${1:})", true
+	case *types.Builtin:
+		if obj.Pkg() != nil {
+			return "", false // unsafe.Sizeof and friends: gopls offers no snippet
+		}
+		return "(${1:})", true
+	}
+	return "", false
 }
 
 func (c *completer) addScored(label string, obj types.Object, score float64) {
@@ -262,7 +463,7 @@ func (c *completer) selector(sel *ast.SelectorExpr) {
 			scope := pn.Imported().Scope()
 			for _, name := range scope.Names() {
 				if obj := scope.Lookup(name); obj.Exported() {
-					c.add(obj, stdScore)
+					c.enqueue(obj, stdScore, false)
 				}
 			}
 			return
@@ -272,10 +473,10 @@ func (c *completer) selector(sel *ast.SelectorExpr) {
 	if !ok || tv.Type == nil || !validType(tv.Type) {
 		return
 	}
-	c.methodsAndFields(tv.Type, tv.Addressable())
+	c.methodsAndFields(tv.Type, tv.Addressable(), c.enqueue)
 }
 
-func (c *completer) methodsAndFields(typ types.Type, addressable bool) {
+func (c *completer) methodsAndFields(typ types.Type, addressable bool, add func(types.Object, float64, bool)) {
 	var mset *types.MethodSet
 	if addressable && !types.IsInterface(typ) && !isPointer(typ) {
 		mset = types.NewMethodSet(types.NewPointer(typ))
@@ -284,12 +485,12 @@ func (c *completer) methodsAndFields(typ types.Type, addressable bool) {
 	}
 	for i := range mset.Len() {
 		if obj := mset.At(i).Obj(); c.accessible(obj) {
-			c.add(obj, stdScore)
+			add(obj, stdScore, addressable || isPointer(typ))
 		}
 	}
 	eachField(typ, func(v *types.Var) {
 		if c.accessible(v) {
-			c.add(v, stdScore-0.01)
+			add(v, stdScore-0.01, addressable || isPointer(typ))
 		}
 	})
 }
@@ -387,7 +588,8 @@ func (c *completer) lexical() {
 			if name == "nil" && obj.Parent() == types.Universe {
 				score /= 2
 			}
-			c.add(obj, score)
+			_, isVar := obj.(*types.Var)
+			c.enqueue(obj, score, isVar)
 		}
 	}
 }
@@ -512,6 +714,20 @@ func hasDefault(n ast.Node) bool {
 // type argument, a type assertion or a type switch case.
 func (c *completer) typePosition(i int) bool {
 	e := c.path[i]
+	// Inside a type literal ([]▮, map[K]▮, chan ▮, *▮): how to get from the
+	// literal's type to the one at the cursor, innermost step first.
+	var steps []func(types.Type) types.Type
+	inLit := false
+	want := func(j int) {
+		// The literal is the type of path[j] (a make/new call or a
+		// composite literal): what that is expected to be gives the type
+		// at the cursor.
+		t := c.inferType(j)
+		for k := len(steps) - 1; k >= 0 && t != nil; k-- {
+			t = steps[k](t)
+		}
+		c.typeWant = t
+	}
 	for j := i + 1; j < len(c.path); j++ {
 		switch p := c.path[j].(type) {
 		case *ast.Field:
@@ -522,11 +738,41 @@ func (c *completer) typePosition(i int) bool {
 			c.inDecl = p.Type == e
 			return p.Type == e
 		case *ast.CompositeLit:
-			return p.Type == e
+			if p.Type == e {
+				want(j)
+				return true
+			}
+			return inLit
 		case *ast.ArrayType:
-			return p.Elt == e
-		case *ast.MapType, *ast.ChanType, *ast.Ellipsis:
+			if p.Elt != e {
+				return false
+			}
+			steps = append(steps, elemOf)
+			e, inLit = p, true
+		case *ast.MapType:
+			if p.Key == e {
+				steps = append(steps, keyOf)
+			} else {
+				steps = append(steps, elemOf)
+			}
+			e, inLit = p, true
+		case *ast.ChanType:
+			steps = append(steps, elemOf)
+			e, inLit = p, true
+		case *ast.Ellipsis:
 			return true
+		case *ast.CallExpr:
+			// make([]▮, n), new(▮)
+			if id, ok := ast.Unparen(p.Fun).(*ast.Ident); ok && len(p.Args) > 0 && p.Args[0] == e {
+				if b, ok := c.a.Info.Uses[id].(*types.Builtin); ok && (b.Name() == "make" || b.Name() == "new") {
+					if b.Name() == "new" {
+						steps = append(steps, elemOf)
+					}
+					want(j)
+					return true
+				}
+			}
+			return inLit
 		case *ast.TypeAssertExpr:
 			return p.Type == e
 		case *ast.IndexExpr:
@@ -534,41 +780,68 @@ func (c *completer) typePosition(i int) bool {
 				c.constr = c.constraint(p.X, 0)
 				return true
 			}
-			return false
+			return inLit
 		case *ast.IndexListExpr:
 			if k := indexOf(p.Indices, e.(ast.Expr)); k >= 0 && c.isGeneric(p.X) {
 				c.constr = c.constraint(p.X, k)
 				return true
 			}
-			return false
+			return inLit
 		case *ast.CaseClause:
 			if j+2 < len(c.path) && indexOf(p.List, e.(ast.Expr)) >= 0 {
 				_, ok := c.path[j+2].(*ast.TypeSwitchStmt)
 				return ok
 			}
-			return false
-		case *ast.StarExpr, *ast.ParenExpr:
-			e = p // a type if the pointer or parenthesized type is one
+			return inLit
+		case *ast.StarExpr:
+			steps = append(steps, elemOf)
+			e = p // a type if the pointer type is one
+		case *ast.ParenExpr:
+			e = p
 		case *ast.UnaryExpr:
 			if p.Op != token.TILDE {
-				return false
+				return inLit
 			}
 			e = p
 		case *ast.BinaryExpr:
 			if p.Op != token.OR {
-				return false
+				return inLit
 			}
 			e = p // a union, in a constraint if the parent is a type
 		case *ast.SelectorExpr:
 			if p.Sel != e {
-				return false
+				return inLit
 			}
 			e = p
 		default:
-			return false
+			return inLit
 		}
 	}
-	return false
+	return inLit
+}
+
+// elemOf is the element type of a slice, array, pointer, channel or map.
+func elemOf(t types.Type) types.Type {
+	switch u := t.Underlying().(type) {
+	case *types.Slice:
+		return u.Elem()
+	case *types.Array:
+		return u.Elem()
+	case *types.Pointer:
+		return u.Elem()
+	case *types.Chan:
+		return u.Elem()
+	case *types.Map:
+		return u.Elem()
+	}
+	return nil
+}
+
+func keyOf(t types.Type) types.Type {
+	if m, ok := t.Underlying().(*types.Map); ok {
+		return m.Key()
+	}
+	return nil
 }
 
 // isGeneric reports whether x is a generic type or function, so that x[...]
@@ -715,6 +988,16 @@ func (c *completer) inferType(i int) types.Type {
 	}
 	if i+1 >= len(c.path) {
 		return nil
+	}
+	switch p := c.path[i+1].(type) {
+	case *ast.AssignStmt:
+		if len(p.Rhs) == 1 && p.Rhs[0] == e {
+			c.assignees = len(p.Lhs)
+		}
+	case *ast.ValueSpec:
+		if len(p.Values) == 1 && p.Values[0] == e {
+			c.assignees = len(p.Names)
+		}
 	}
 	switch p := c.path[i+1].(type) {
 	case *ast.CallExpr:
@@ -1003,7 +1286,8 @@ func detail(obj types.Object, qual types.Qualifier) string {
 
 // repairLine finishes the line that the cursor's identifier (ending at end)
 // is on, when nothing but a comment follows it: it closes the brackets the
-// line left open, and tries a call or block opener after it. The variant
+// line left open, and tries call parentheses after go/defer and a block
+// opener after if/for/switch/select/else/func. The variant
 // that parses with the fewest syntax errors wins; the text before end is
 // never changed, so offsets up to the cursor stay valid.
 func repairLine(text string, off, end int) string {
@@ -1026,12 +1310,19 @@ func repairLine(text string, off, end int) string {
 	line := text[lineStart:end]
 	fs := token.NewFileSet()
 	sc.Init(fs.AddFile("", -1, len(line)), []byte(line), nil, 0)
+	first := token.ILLEGAL
+	block := false // a keyword on the line can take a block: if x {
 	for {
 		_, tok, _ := sc.Scan()
 		if tok == token.EOF {
 			break
 		}
+		if first == token.ILLEGAL {
+			first = tok
+		}
 		switch tok {
+		case token.IF, token.FOR, token.SWITCH, token.SELECT, token.ELSE, token.FUNC:
+			block = true
 		case token.LPAREN:
 			open = append(open, ')')
 		case token.LBRACK:
@@ -1048,7 +1339,15 @@ func repairLine(text string, off, end int) string {
 	for i, b := range open {
 		closers[len(open)-1-i] = b
 	}
-	for _, suffix := range []string{string(closers), string(closers) + "()", string(closers) + " {", string(closers) + " {}"} {
+	suffixes := []string{string(closers)}
+	if first == token.GO || first == token.DEFER {
+		suffixes = append(suffixes, string(closers)+"()")
+	}
+	if block {
+		// Not otherwise: "f {" would turn f into a composite literal.
+		suffixes = append(suffixes, string(closers)+" {", string(closers)+" {}")
+	}
+	for _, suffix := range suffixes {
 		if suffix == "" {
 			continue
 		}
@@ -1098,7 +1397,11 @@ func isRangeable(t types.Type) bool {
 		return t.Info()&types.IsString != 0 // ints too, but gopls doesn't offer them
 	case *types.Signature:
 		// An iterator: func(yield func(...) bool).
-		return t.Params().Len() == 1 && t.Results().Len() == 0
+		if t.Params().Len() != 1 || t.Results().Len() != 0 {
+			return false
+		}
+		yield, ok := t.Params().At(0).Type().Underlying().(*types.Signature)
+		return ok && yield.Results().Len() == 1 && types.Identical(yield.Results().At(0).Type().Underlying(), types.Typ[types.Bool])
 	}
 	return false
 }

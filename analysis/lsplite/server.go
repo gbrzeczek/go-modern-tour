@@ -16,6 +16,7 @@ type Server struct {
 	analyses map[string]*Analysis // latest check of each open document
 	imp      *Importer            // nil until type data is loaded
 	notify   func(msg string)     // server -> client messages
+	snippets bool                 // the client supports snippet completions
 }
 
 func New(notify func(msg string)) *Server {
@@ -76,6 +77,19 @@ func (s *Server) Handle(msg string) string {
 	}
 	switch req.Method {
 	case "initialize":
+		var p struct {
+			Capabilities struct {
+				TextDocument struct {
+					Completion struct {
+						CompletionItem struct {
+							SnippetSupport bool `json:"snippetSupport"`
+						} `json:"completionItem"`
+					} `json:"completion"`
+				} `json:"textDocument"`
+			} `json:"capabilities"`
+		}
+		json.Unmarshal(req.Params, &p)
+		s.snippets = p.Capabilities.TextDocument.Completion.CompletionItem.SnippetSupport
 		return s.reply(req.ID, map[string]any{
 			"capabilities": map[string]any{
 				"textDocumentSync":           1, // full document sync
@@ -229,15 +243,19 @@ type CompletionList struct {
 }
 
 type CompletionItem struct {
-	Label    string `json:"label"`
-	Kind     int    `json:"kind,omitempty"`
-	Detail   string `json:"detail,omitempty"`
-	SortText string `json:"sortText,omitempty"`
+	Label            string `json:"label"`
+	Kind             int    `json:"kind,omitempty"`
+	Detail           string `json:"detail,omitempty"`
+	SortText         string `json:"sortText,omitempty"`
+	InsertText       string `json:"insertText,omitempty"`
+	InsertTextFormat int    `json:"insertTextFormat,omitempty"` // 2: snippet
 }
+
+const snippetFormat = 2
 
 // complete returns completion candidates at pos (see Complete). Quality is
 // measured by internal/complharness.
 func (s *Server) complete(uri string, pos Position) CompletionList {
 	src := s.docs[uri]
-	return CompletionList{Items: Complete(src, OffsetOf(src, pos), s.importer(), s.analyses[uri])}
+	return CompletionList{Items: Complete(src, OffsetOf(src, pos), s.importer(), s.analyses[uri], CompletionOptions{Snippets: s.snippets})}
 }

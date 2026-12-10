@@ -64,7 +64,7 @@ See [docs/PLAN.md](docs/PLAN.md) for the full implementation plan. In short:
 1. **Editor MVP** (done): highlighting, vim, themes, shortcuts, syntax diagnostics, gofmt, run.
 2. **Type checking** (done): stdlib + `x/tour` type data, compiler-identical errors, remove-unused-import fix.
 3. **Completion test harness** (done): generated mid-edit cases, gopls as the reference.
-4. **Completion** (first pass done): scope-aware, expected-type ranking, mid-edit recovery; at or above gopls on the harness. Deep completion, snippets and more recovery to come.
+4. **Completion** (done): scope-aware, expected-type ranking, mid-edit recovery, deep completion, call snippets, keywords; at or above gopls on the harness.
 5. **Hover docs, auto-import, rename, signature help.**
 6. **Content pipeline** for the BSD-licensed Tour of Go lessons.
 7. **Offline and polish**: service worker, Yaegi fallback, IndexedDB progress.

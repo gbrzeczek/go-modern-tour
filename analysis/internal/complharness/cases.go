@@ -10,6 +10,7 @@ package complharness
 import (
 	"fmt"
 	"go/ast"
+	"go/token"
 	"go/types"
 	"os"
 	"path/filepath"
@@ -33,17 +34,32 @@ const (
 	KindSelectorField Kind = "selector-field"
 	// CallArg: a whole call argument is deleted; the expected identifier is
 	// the one the argument starts with (`f(|, y)` for `f(x.a, y)` wants x).
+	// When the argument is a field chain, the whole chain (x.a, as deep
+	// completion offers it) counts too.
 	KindCallArg Kind = "call-arg"
 	// LineTailIdent: as Ident, but everything after the cursor up to the end
-	// of the line is deleted too, so the statement is unfinished.
+	// of the line is deleted too, so the statement is unfinished. If the
+	// identifier starts a field chain (x in x.f.g), the chain counts too.
 	LineTailIdent Kind = "linetail-ident"
 	// LineTailSelector: the cursor is right after a `.` and the rest of the
 	// line is gone (`fmt.|`), the classic mid-edit completion.
 	LineTailSelector Kind = "linetail-selector"
+	// Keyword: a statement keyword at the start of its line is cut to its
+	// first len/2 bytes (at least one) and the rest of the line is gone
+	// (`\tre|` for return).
+	KindKeyword Kind = "keyword"
+	// Deep: a chain of field selections from a variable (`i.w`, `p.a.b`)
+	// is replaced by the first half of its last field name; the expected
+	// label is the whole chain, as gopls's deep completion offers it.
+	KindDeep Kind = "deep"
+	// CallSnippet: the name of a called function or method is cut as in
+	// LineTailIdent (the call's parentheses are gone too). A hit also needs
+	// the item to insert the call: its insert text must start with `name(`.
+	KindCallSnippet Kind = "call-snippet"
 )
 
 // Kinds lists every kind in report order.
-var Kinds = []Kind{KindIdent, KindSelectorPkg, KindSelectorField, KindCallArg, LineTailIdent, LineTailSelector}
+var Kinds = []Kind{KindIdent, KindSelectorPkg, KindSelectorField, KindCallArg, LineTailIdent, LineTailSelector, KindKeyword, KindDeep, KindCallSnippet}
 
 // Case is one completion request: Text with the cursor at Offset.
 type Case struct {
@@ -53,6 +69,7 @@ type Case struct {
 	Offset   int    // cursor, byte offset into Text
 	Pos      lsplite.Position
 	Expected string // identifier the program had at the cursor
+	Also     string // another label that counts as a hit (call-arg: the whole field chain)
 }
 
 // ID identifies a case by file, kind and cursor (1-based line:UTF-16 column
@@ -82,12 +99,27 @@ func Generate(file, src string, imp types.Importer) []Case {
 
 	var cases []Case
 	seen := map[string]bool{}
-	add := func(kind Kind, text string, cursor int, expected string) {
-		c := Case{File: file, Kind: kind, Text: text, Offset: cursor, Pos: lsplite.PositionOf(text, cursor), Expected: expected}
+	addCase := func(c Case) {
 		if !seen[c.ID()] {
 			seen[c.ID()] = true
 			cases = append(cases, c)
 		}
+	}
+	add := func(kind Kind, text string, cursor int, expected string) {
+		addCase(Case{File: file, Kind: kind, Text: text, Offset: cursor, Pos: lsplite.PositionOf(text, cursor), Expected: expected})
+	}
+
+	lineStartBlank := func(o int) bool {
+		ls := strings.LastIndexByte(src[:o], '\n') + 1
+		return strings.TrimSpace(src[ls:o]) == ""
+	}
+	keyword := func(p token.Pos, kw string) {
+		start := a.Fset.Position(p).Offset
+		if !lineStartBlank(start) {
+			return // e.g. the if of "} else if"
+		}
+		cursor := start + max(len(kw)/2, 1)
+		add(KindKeyword, src[:cursor]+src[lineEnd(start):], cursor, kw)
 	}
 
 	var stack []ast.Node
@@ -122,15 +154,86 @@ func Generate(file, src string, imp types.Importer) []Case {
 			}
 			cursor := start + len(n.Name)/2
 			add(KindIdent, src[:cursor]+src[end:], cursor, n.Name)
-			add(LineTailIdent, src[:cursor]+src[lineEnd(start):], cursor, n.Name)
+			text := src[:cursor] + src[lineEnd(start):]
+			c := Case{File: file, Kind: LineTailIdent, Text: text, Offset: cursor, Pos: lsplite.PositionOf(text, cursor), Expected: n.Name}
+			// With the rest of the line gone, completing the whole field
+			// chain n starts (n.f.g) is right too.
+			var chain ast.Expr = n
+			for i := len(stack) - 2; i >= 0; i-- {
+				sel, ok := stack[i].(*ast.SelectorExpr)
+				if !ok || sel.X != chain {
+					break
+				}
+				chain = sel
+			}
+			if chain != ast.Expr(n) && fieldChain(a.Info, chain) {
+				c.Also = types.ExprString(chain)
+			}
+			addCase(c)
+		case *ast.IfStmt:
+			keyword(n.If, "if")
+		case *ast.ForStmt:
+			keyword(n.For, "for")
+		case *ast.RangeStmt:
+			keyword(n.For, "for")
+		case *ast.SwitchStmt:
+			keyword(n.Switch, "switch")
+		case *ast.TypeSwitchStmt:
+			keyword(n.Switch, "switch")
+		case *ast.SelectStmt:
+			keyword(n.Select, "select")
+		case *ast.ReturnStmt:
+			keyword(n.Return, "return")
+		case *ast.GoStmt:
+			keyword(n.Go, "go")
+		case *ast.DeferStmt:
+			keyword(n.Defer, "defer")
+		case *ast.BranchStmt:
+			keyword(n.TokPos, n.Tok.String())
+		case *ast.DeclStmt:
+			if gd, ok := n.Decl.(*ast.GenDecl); ok {
+				keyword(gd.TokPos, gd.Tok.String())
+			}
+		case *ast.SelectorExpr:
+			if outer, ok := parent.(*ast.SelectorExpr); ok && outer.X == n {
+				return true // only the whole chain
+			}
+			if call, ok := parent.(*ast.CallExpr); ok && call.Fun == n {
+				return true
+			}
+			if fieldChain(a.Info, n) {
+				start, end := pos(n)
+				prefix := n.Sel.Name[:max(len(n.Sel.Name)/2, 1)]
+				add(KindDeep, src[:start]+prefix+src[end:], start+len(prefix), types.ExprString(n))
+			}
 		case *ast.CallExpr:
+			var name *ast.Ident
+			switch fun := n.Fun.(type) {
+			case *ast.Ident:
+				name = fun
+			case *ast.SelectorExpr:
+				name = fun.Sel
+			}
+			if name != nil {
+				switch a.Info.Uses[name].(type) {
+				case *types.Func, *types.Builtin:
+					start, _ := pos(name)
+					cursor := start + len(name.Name)/2
+					add(KindCallSnippet, src[:cursor]+src[lineEnd(start):], cursor, name.Name)
+				}
+			}
 			for _, arg := range n.Args {
 				head := headIdent(arg)
 				if head == nil || head.Name == "_" || a.Info.Uses[head] == nil {
 					continue
 				}
 				start, end := pos(arg)
-				add(KindCallArg, src[:start]+src[end:], start, head.Name)
+				text := src[:start] + src[end:]
+				c := Case{File: file, Kind: KindCallArg, Text: text, Offset: start, Pos: lsplite.PositionOf(text, start), Expected: head.Name}
+				if fieldChain(a.Info, arg) {
+					c.Also = types.ExprString(arg)
+				}
+				addCase(c)
 			}
 		}
 		return true
@@ -142,6 +245,24 @@ func Generate(file, src string, imp types.Importer) []Case {
 		return cases[i].Kind < cases[j].Kind
 	})
 	return cases
+}
+
+// fieldChain reports whether e is x.f or x.f.g... with every selection a
+// field and x a variable (not a package).
+func fieldChain(info *types.Info, e ast.Expr) bool {
+	switch e := e.(type) {
+	case *ast.SelectorExpr:
+		sel := info.Selections[e]
+		if sel == nil || sel.Kind() != types.FieldVal {
+			return false
+		}
+		if id, ok := e.X.(*ast.Ident); ok {
+			v, ok := info.Uses[id].(*types.Var)
+			return ok && !v.IsField()
+		}
+		return fieldChain(info, e.X)
+	}
+	return false
 }
 
 // headIdent returns the identifier an expression starts with, or nil when it

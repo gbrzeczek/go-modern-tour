@@ -119,14 +119,20 @@ func run(root, typedataPath, baselinePath, goplsPath, tourDir string, update, st
 	results["lsplite"] = complharness.Run(l, cases)
 
 	fmt.Printf("Completion harness: %d programs, %d cases; oracle %s\n", len(progs), len(cases), goplsVersion)
+	if tourDir != "" && goplsPath == "" {
+		names = []string{"lsplite"} // the baseline covers only the fast corpus
+	}
 	complharness.Report(os.Stdout, names, results, timed)
-	if !timed["gopls"] {
+	if !timed["gopls"] && tourDir == "" {
 		t := baseline.Timing["all"]
 		fmt.Printf("gopls times as recorded in the baseline: p50 %.1fms, p95 %.1fms\n", t[0], t[1])
 	}
 	if verbose {
 		for i, c := range cases {
-			g, l := results["gopls"][i], results["lsplite"][i]
+			g, l := complharness.Result{Rank: -1}, results["lsplite"][i]
+			if i < len(results["gopls"]) { // the baseline covers only the fast corpus
+				g = results["gopls"][i]
+			}
 			fmt.Printf("%-60s %-14s gopls=%-3d lsplite=%-3d gopls:%q lsplite:%q\n", c.ID(), c.Expected,
 				g.Rank, l.Rank, g.Top, l.Top)
 		}
@@ -152,7 +158,7 @@ func run(root, typedataPath, baselinePath, goplsPath, tourDir string, update, st
 			}
 		}
 	}
-	if tourDir == "" {
+	if tourDir == "" && !update { // after -update, `make floor` follows
 		path := under(root, floorPath)
 		if recordFloor {
 			if err := complharness.NewFloor(results["lsplite"]).Save(path); err != nil {

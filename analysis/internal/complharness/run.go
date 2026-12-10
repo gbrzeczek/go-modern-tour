@@ -19,22 +19,28 @@ const KeepTop = 5
 type Result struct {
 	ID       string        `json:"id"`
 	Expected string        `json:"expected"`
-	Top      []string      `json:"top"`             // first KeepTop labels, in display order
-	Rank     int           `json:"rank"`            // 0-based index of Expected in the full list, -1 if absent
-	Count    int           `json:"count"`           // number of items returned
-	Err      string        `json:"err,omitempty"`   // error response, timeout or panic
-	Crash    bool          `json:"crash,omitempty"` // the server panicked or died
+	Top      []string      `json:"top"`              // first KeepTop labels, in display order
+	Rank     int           `json:"rank"`             // 0-based index of Expected in the full list, -1 if absent
+	Insert   string        `json:"insert,omitempty"` // call-snippet cases: what the expected item inserts
+	Count    int           `json:"count"`            // number of items returned
+	Err      string        `json:"err,omitempty"`    // error response, timeout or panic
+	Crash    bool          `json:"crash,omitempty"`  // the server panicked or died
 	Duration time.Duration `json:"-"`
+}
+
+// Item is a completion item as the harness sees it.
+type Item struct {
+	Label  string // trimmed (gopls labels "return " with a space)
+	Insert string // the text it inserts: textEdit, insertText or label
 }
 
 // Completer answers completion requests. Complete sends the edited text (as
 // the editor does before asking) and then the completion request, and
-// returns the item labels in display order.
+// returns the items in display order.
 type Completer interface {
-	Complete(text string, pos lsplite.Position) ([]string, error)
+	Complete(text string, pos lsplite.Position) ([]Item, error)
 }
 
-// crashError marks an error as a server crash rather than an error reply.
 type crashError struct{ msg string }
 
 func (e crashError) Error() string { return e.msg }
@@ -44,13 +50,27 @@ func Run(c Completer, cases []Case) []Result {
 	out := make([]Result, len(cases))
 	for i, cs := range cases {
 		start := time.Now()
-		labels, err := c.Complete(cs.Text, cs.Pos)
-		r := Result{ID: cs.ID(), Expected: cs.Expected, Duration: time.Since(start), Rank: -1, Count: len(labels)}
+		items, err := c.Complete(cs.Text, cs.Pos)
+		r := Result{ID: cs.ID(), Expected: cs.Expected, Duration: time.Since(start), Rank: -1, Count: len(items)}
 		if err != nil {
 			r.Err = err.Error()
 			_, r.Crash = err.(crashError)
 		}
+		labels := make([]string, len(items))
+		for i, it := range items {
+			labels[i] = it.Label
+		}
 		r.Rank = slices.Index(labels, cs.Expected)
+		if i := slices.Index(labels, cs.Also); cs.Also != "" && i >= 0 && (r.Rank < 0 || i < r.Rank) {
+			r.Rank = i
+		}
+		if cs.Kind == KindCallSnippet && r.Rank >= 0 {
+			// Only a hit if choosing the item opens the call.
+			r.Insert = items[r.Rank].Insert
+			if !strings.HasPrefix(r.Insert, cs.Expected+"(") {
+				r.Rank = -1
+			}
+		}
 		r.Top = labels[:min(KeepTop, len(labels))]
 		out[i] = r
 	}
@@ -72,7 +92,7 @@ func NewLsplite(archive []byte) (*Lsplite, error) {
 	if err := l.s.SetTypeData(archive); err != nil {
 		return nil, err
 	}
-	if _, err := l.call("initialize", map[string]any{"capabilities": map[string]any{}}); err != nil {
+	if _, err := l.call("initialize", map[string]any{"capabilities": clientCapabilities}); err != nil {
 		return nil, err
 	}
 	l.notify("initialized", map[string]any{})
@@ -119,7 +139,7 @@ func (l *Lsplite) call(method string, params any) (json.RawMessage, error) {
 	return r.Result, nil
 }
 
-func (l *Lsplite) Complete(text string, pos lsplite.Position) ([]string, error) {
+func (l *Lsplite) Complete(text string, pos lsplite.Position) ([]Item, error) {
 	l.version++
 	err := l.notify("textDocument/didChange", map[string]any{
 		"textDocument":   map[string]any{"uri": l.uri, "version": l.version},
@@ -143,13 +163,25 @@ func completionParams(uri string, pos lsplite.Position) map[string]any {
 	}
 }
 
+// clientCapabilities is what both servers are told about the client: like
+// the editor's @codemirror/lsp-client, it supports snippets.
+var clientCapabilities = map[string]any{
+	"textDocument": map[string]any{
+		"completion": map[string]any{"completionItem": map[string]any{"snippetSupport": true}},
+	},
+}
+
 // parseCompletion reads a CompletionList, CompletionItem[] or null and
-// returns the labels in the order an editor shows them: by sortText (falling
+// returns the items in the order an editor shows them: by sortText (falling
 // back to the label), stable.
-func parseCompletion(raw json.RawMessage) ([]string, error) {
+func parseCompletion(raw json.RawMessage) ([]Item, error) {
 	type item struct {
-		Label    string `json:"label"`
-		SortText string `json:"sortText"`
+		Label      string `json:"label"`
+		SortText   string `json:"sortText"`
+		InsertText string `json:"insertText"`
+		TextEdit   *struct {
+			NewText string `json:"newText"`
+		} `json:"textEdit"`
 	}
 	var items []item
 	if t := strings.TrimSpace(string(raw)); t == "" || t == "null" {
@@ -177,11 +209,17 @@ func parseCompletion(raw json.RawMessage) ([]string, error) {
 		}
 		return ki < kj
 	})
-	labels := make([]string, len(items))
+	out := make([]Item, len(items))
 	for i, it := range items {
-		labels[i] = it.Label
+		ins := it.Label
+		if it.TextEdit != nil {
+			ins = it.TextEdit.NewText
+		} else if it.InsertText != "" {
+			ins = it.InsertText
+		}
+		out[i] = Item{Label: strings.TrimSpace(it.Label), Insert: ins}
 	}
-	return labels, nil
+	return out, nil
 }
 
 // Stats summarizes results.
