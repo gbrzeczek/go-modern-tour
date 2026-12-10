@@ -688,7 +688,7 @@ of them only as test data for the checks. The lesson pages are English
 only (the Tour's translations live in other repositories); Run/Check
 need the playground (no offline run until phase 7).
 
-### Phase 7: Offline and polish
+### Phase 7: Offline and polish (in progress)
 Service worker; Yaegi WASM runner as fallback; progress in IndexedDB;
 shortcut cheat sheet (`?`); configurable keymaps; mobile layout;
 code splitting (main bundle is currently 219 KB compressed).
@@ -699,11 +699,48 @@ packages whose doc file is already loaded, so responses stay small and no
 fetch is triggered (lsp-client has no `completionItem/resolve`). Test
 through `Server.Handle`; check the response size and latency in WASM.
 
+**Code splitting** (first, since it changes what the service worker caches):
+- **First paint is the main bundle alone**: Solid, the app shell, the
+  lesson index, routing and the key bindings (`keys.ts`). 17.3 KB gzip -9
+  with its CSS (was 219 KB). Lesson text and the lesson tree need nothing
+  else but the chapter chunk.
+- **The editor is a separate chunk** (`editor/editor.ts` + `codemirror`,
+  142 KB): CodeMirror, lang-go (Lezer highlighting), basicSetup and the
+  themes. The app starts fetching it at once and shows the program as
+  plain text in its place until it arrives (same font, size and padding,
+  so nothing moves). The color palettes moved to `editor/palettes.ts` so
+  the app chrome doesn't pull CodeMirror in.
+- **Vim** (`vim`, 37 KB) is fetched only when vim is on, in parallel with
+  the editor when it was on at load. **The language-server client**
+  (`lsp/lsp.ts` + `lsp-client`, 19 KB; it starts the worker) loads after the
+  editor is up and is added through a compartment. Highlighting and vim
+  never wait for it, nor for the worker.
+- lsp-client's `languageServerExtensions()` is replaced by its parts
+  (hover, signature help, diagnostics) minus its completion (ours) and its
+  format/rename keys: format (`Shift-Alt-F`) and rename (`F2`) are app
+  commands now, bound through the app's keymap (`keys.ts`, so they can be
+  rebound), and do nothing until the LSP chunk is in.
+- App shortcuts also work outside the editor (from the lesson text) for
+  every command except format and rename; `keys.ts` matches key presses
+  the way CodeMirror names keys (`w3c-keyname`, now a direct dependency).
+- **Size check:** `npm run build` ends with `scripts/sizes.mjs`, which
+  prints every chunk's gzip -9 size and fails if first paint (the entry
+  chunk, its static imports and CSS, from Vite's manifest) exceeds
+  150 KB or the core WASM 2.5 MB. Chunks are named (`codemirror`, `vim`,
+  `lsp-client`) by `codeSplitting` groups in `vite.config.ts`, which must
+  not pull in dependencies: `w3c-keyname` is shared with the main bundle,
+  and pulling it into `codemirror` made the main bundle import that chunk
+  statically.
+- Checked in headless Chromium (production build): lesson text at about
+  0.2 s locally with the editor chunk delayed by 2 s (the program shows as
+  text meanwhile), then highlighting, completion, `Shift-Alt-F`, `F2`,
+  `Alt-→` from the lesson text, vim on; no console errors.
+
 ## Budgets
 
 | Thing | Budget |
 |---|---|
-| Main JS (compressed) | ≤ 150 KB for first paint; editor extras lazy |
+| Main JS (compressed) | ≤ 150 KB for first paint; editor extras lazy (17.3 KB after phase 7's split; editor 142 KB, vim 37 KB, LSP client 19 KB, all lazy; checked by `npm run build`) |
 | Core analysis WASM (compressed) | ≤ 2.5 MB (2.14 MB after phase 2, 2.22 MB after phase 4, 2.31 MB after phase 5; gzip -9) |
 | Lesson content (compressed) | index in the main bundle (5.9 KB raw); chapters 1.6–9.4 KB each, loaded on first visit |
 | Data next to the WASM (compressed) | type data 124 KB, auto-import index 9 KB (fetched after the WASM, never blocking it); docs per package on first use (fmt 8 KB; 240 KB for all 58) |

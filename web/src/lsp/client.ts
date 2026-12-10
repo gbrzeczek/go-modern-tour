@@ -1,4 +1,4 @@
-import { LSPClient, languageServerExtensions, type Transport } from "@codemirror/lsp-client";
+import { hoverTooltips, LSPClient, serverDiagnostics, signatureHelp, type Transport } from "@codemirror/lsp-client";
 import { publishDiagnostics } from "./diagnostics";
 
 /** Transport over postMessage to the WASM language server worker. */
@@ -18,7 +18,10 @@ export function createLSPClient(): LSPClient {
   const worker = new Worker(new URL("./lsp.worker.ts", import.meta.url), { type: "module" });
   return new LSPClient({
     rootUri: "file:///tour",
-    extensions: languageServerExtensions(),
+    // lsp-client's languageServerExtensions minus its completion (ours
+    // replaces it, see completion.ts) and its format/rename keys (the app's
+    // keymap binds those, so they can be changed).
+    extensions: [hoverTooltips(), signatureHelp(), serverDiagnostics()],
     notificationHandlers: { "textDocument/publishDiagnostics": publishDiagnostics },
   }).connect(
     workerTransport(worker),

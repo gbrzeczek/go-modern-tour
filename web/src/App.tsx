@@ -1,9 +1,9 @@
 import { createEffect, createResource, createSignal, For, lazy, onCleanup, onMount, Show } from "solid-js";
 import { chapterEntry, loadChapter, pageHash, pageIndex, pages, parsePageHash, partOf, type PageRef } from "./content/tour";
 import { Toc } from "./Toc";
-import { TourEditor } from "./editor/editor";
-import { chromeVars, palettes } from "./editor/themes";
-import { createLSPClient } from "./lsp/client";
+import type { TourEditor } from "./editor/editor";
+import { chromeVars, palettes } from "./editor/palettes";
+import { commandFor, loadKeys, type AppCommand } from "./keys";
 import { runOnPlayground, splitImages, type RunEvent } from "./runner";
 
 const store = {
@@ -38,6 +38,13 @@ const codeKey = (file: string) => `code:${file}`;
 const ABOUT = "#/about";
 const About = lazy(() => import("./About"));
 
+// The editor and its CodeMirror dependencies are a separate chunk, fetched
+// at once but not needed for first paint (lesson text and tree); the
+// program shows as plain text until it arrives. Vim, when on, is fetched
+// alongside; the language-server chunk after the editor is up.
+const editorChunk = import("./editor/editor");
+if (store.get("vim", false)) import("@replit/codemirror-vim");
+
 function initialPage(): PageRef {
   return parsePageHash(location.hash) ?? parsePageHash(store.get("page", "")) ?? pages[0];
 }
@@ -60,12 +67,20 @@ export function App() {
   };
   const position = () => pageIndex(ref());
 
+  const [keys] = createSignal(loadKeys());
+
   let editorEl!: HTMLDivElement;
-  let editor!: TourEditor;
+  let placeholderEl: HTMLPreElement | undefined;
+  let editor: TourEditor | undefined;
+  // The program while the editor chunk loads (shown as plain text).
+  const [draft, setDraft] = createSignal("");
+  const [editorReady, setEditorReady] = createSignal(false);
+  const editorText = () => (editor ? editor.text : draft());
+  const setEditorText = (t: string) => (editor ? editor.setText(t) : setDraft(t));
   let runAbort: AbortController | undefined;
   let shownFile: string | undefined; // the program in the editor
 
-  const saveCode = () => shownFile && store.set(codeKey(shownFile), editor.text);
+  const saveCode = () => shownFile && store.set(codeKey(shownFile), editorText());
 
   const goTo = (r: PageRef | undefined) => {
     if (r) location.hash = pageHash(r);
@@ -88,7 +103,7 @@ export function App() {
     setVerdict(undefined);
     try {
       const extra: Record<string, string> = mode === "check" && chk ? { "tourcheck.go": chk.src } : {};
-      const res = await runOnPlayground(editor.text, abort.signal, extra);
+      const res = await runOnPlayground(editorText(), abort.signal, extra);
       setErrors(res.errors);
       // Replay events with their recorded delays (capped) so goroutine output feels live.
       for (const ev of res.events) {
@@ -131,13 +146,21 @@ export function App() {
     const p = page();
     if (!p?.file) return;
     store.remove(codeKey(p.file));
-    editor.setText(p.code ?? "");
+    setEditorText(p.code ?? "");
   };
 
+  const actions: Record<Exclude<AppCommand, "format" | "rename">, () => void> = { run, check, next, prev, reset, toc: toggleToc };
+
   onMount(() => {
-    editor = new TourEditor(editorEl, createLSPClient(), { run, check, next, prev, reset, toc: toggleToc }, {
-      vim: vimOn(),
-      theme: theme(),
+    editorChunk.then(({ TourEditor }) => {
+      const focused = document.activeElement === placeholderEl;
+      editor = new TourEditor(editorEl, actions, { vim: vimOn(), theme: theme(), keys: keys(), doc: draft() });
+      setEditorReady(true);
+      if (focused) editor.focus();
+      import("./lsp/lsp").then(({ lspExtension }) => {
+        const lsp = lspExtension();
+        editor!.attachLSP(lsp.extension, lsp.actions);
+      });
     });
     if (!about() && location.hash !== pageHash(ref())) history.replaceState(null, "", pageHash(ref()));
     const onHash = () => {
@@ -147,12 +170,13 @@ export function App() {
       if (r) setRef(r);
       else history.replaceState(null, "", pageHash(ref()));
     };
-    // Alt-←/→ outside the editor (the editor's own keymap handles them inside).
+    // App shortcuts outside the editor (its own keymap handles them inside).
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && tocOpen()) return setTocOpen(false);
-      if (e.defaultPrevented || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-      if (e.key === "ArrowRight") (e.preventDefault(), next());
-      else if (e.key === "ArrowLeft") (e.preventDefault(), prev());
+      const t = e.target as HTMLElement;
+      if (e.defaultPrevented || t.closest?.(".cm-editor, input, select, textarea")) return;
+      const cmd = commandFor(keys(), e);
+      if (cmd && cmd !== "format" && cmd !== "rename") (e.preventDefault(), actions[cmd]());
     };
     window.addEventListener("hashchange", onHash);
     window.addEventListener("keydown", onKey);
@@ -180,18 +204,18 @@ export function App() {
       setVerdict(undefined);
       shownFile = p.file;
       if (p.file) {
-        editor.setText(store.get(codeKey(p.file), p.code ?? ""));
-        if (!tocOpen()) editor.focus();
+        setEditorText(store.get(codeKey(p.file), p.code ?? ""));
+        if (!tocOpen()) editor?.focus();
       }
     }
     // Last page of a chapter: fetch the next chapter ahead.
     const after = pages[pageIndex(r) + 1];
     if (after && after.chapter !== r.chapter) loadChapter(after.chapter).catch(() => {});
   });
-  createEffect(() => (store.set("vim", vimOn()), editor.setVim(vimOn())));
+  createEffect(() => (store.set("vim", vimOn()), editor?.setVim(vimOn())));
   createEffect(() => {
     store.set("theme", theme());
-    editor.setTheme(theme());
+    editor?.setTheme(theme());
     for (const [k, v] of Object.entries(chromeVars(theme()))) document.documentElement.style.setProperty(k, v);
   });
 
@@ -273,7 +297,14 @@ export function App() {
           </Show>
         </article>
         <section class="work" aria-hidden={!page()?.file}>
-          <div class="editor" ref={editorEl} />
+          <div class="editor">
+            <div class="cm-host" ref={editorEl} />
+            <Show when={!editorReady()}>
+              <pre class="code-placeholder" ref={placeholderEl} tabIndex={0} aria-label="Program (the editor is loading)">
+                {draft()}
+              </pre>
+            </Show>
+          </div>
           <div class="toolbar">
             <button onClick={run} disabled={!!running()}>{running() === "run" ? "Running…" : "Run ▶"}</button>
             <Show when={page()?.check}>

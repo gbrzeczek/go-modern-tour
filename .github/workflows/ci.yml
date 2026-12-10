@@ -24,6 +24,5 @@ jobs:
         run: make content-check
       - name: Completion oracle (live gopls must match the recorded baseline)
         run: make harness-full
-      - run: make build
-      - name: Report bundle sizes
-        run: ls -la web/dist/assets
+      - name: Build (reports sizes, fails over the first-paint or WASM budget)
+        run: make build

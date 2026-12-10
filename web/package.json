@@ -5,23 +5,25 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && node scripts/sizes.mjs",
+    "size": "node scripts/sizes.mjs",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",
     "@codemirror/commands": "^6.11.2",
-    "@codemirror/lint": "^6.9.8",
     "@codemirror/lang-go": "^6.0.1",
     "@codemirror/language": "^6.13.1",
+    "@codemirror/lint": "^6.9.8",
     "@codemirror/lsp-client": "^6.3.1",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.2",
     "@lezer/highlight": "^1.2.5",
     "@replit/codemirror-vim": "^6.4.0",
     "codemirror": "^6.0.2",
-    "solid-js": "^1.9.20"
+    "solid-js": "^1.9.20",
+    "w3c-keyname": "^2.2.8"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
