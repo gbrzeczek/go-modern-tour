@@ -309,6 +309,68 @@ What landed:
   typed. WASM: 5.8 ms per didChange + signatureHelp on an unfinished line
   of a Tour-sized program (two checks: the broken text, then the repaired
   one).
+- **Auto-import** (`importindex/`, `lsplite/imports.go`, `complete.go`):
+  - **Index**: `cmd/gendata` writes `web/src/lsp/imports.json` next to the
+    type data: for each importable package its path, name, exported names
+    with their kind, and how common it is: the number of Go files in the
+    toolchain's own `$GOROOT/src` that import it, tests included, leaving
+    out `cmd`, `runtime` and `internal` (they import `unsafe` and low-level
+    packages far more than ordinary code). That gives math/rand 66,
+    crypto/rand 50, math/rand/v2 14; it is computed at build time (≈ 0.1 s)
+    from the pinned toolchain, so it is reproducible. 27.7 KB raw, 9.1 KB
+    gzipped. The worker fetches it after the type data; until then
+    nothing is offered for import. `crypto/rand` joined the importable
+    packages (type data 239 KB raw, 124 KB gzipped, was 234 / 122).
+  - **Members** (`pkg.▮` with nothing named `pkg` in scope): every package
+    of that name is decoded from the type data (the importer keeps it), so
+    its members go through the normal scoring, expected type and call
+    snippets included; each item carries an `additionalTextEdits` import.
+    Same-name packages are weighted by how common they are (the most
+    common × 1, the others down to × 0.5 in proportion), so `rand.Int`
+    offers math/rand's first. The index's names only serve when a package
+    is missing from the type data. gopls (`completeUnimported`) scores
+    these by the prefix alone and lists same-name packages by path
+    (crypto/rand first).
+  - **Package names** (an identifier being typed): importable packages
+    whose name starts with the prefix and that nothing in scope hides,
+    at most five, scored as gopls scores a standard-library package
+    ((1 + 0.1×7)/2) × commonness; and, like names in scope, × 10 when the
+    package has the member that follows (`rand▮.Intn` wants math/rand).
+    Nothing without a prefix, as in gopls. Type positions get only types.
+  - **The import edit** keeps the file gofmt-clean: sorted inside a block,
+    standard library first and other paths (x/tour) in a second group;
+    `import "fmt"` becomes a block; no imports → after the package clause.
+  - **Quick fix**: `undefined: pkg` where `pkg.` follows gets one "Add
+    import" fix per package of that name, most common first (as
+    `Diagnostic.data.fixes` and from `textDocument/codeAction`).
+  - **Editor**: our completion source applies the import edit and the call
+    snippet together (lsp-client drops `additionalTextEdits` of snippet
+    items). Checked in Chromium: `strings.ToU` → `ToUpper(▮)` plus the
+    import and the signature tooltip; the lint tooltip's "Add import
+    \"math\"" fixes a hand-typed `math.Sqrt`.
+  - **Harness**: two kinds remove an import spec. `unimported`: a use's
+    member is cut (`strings.ToU▮`); a hit also needs the item's edits to
+    import that very path (math/rand, not crypto/rand). `unimported-pkg`:
+    the package name is cut (`str▮.ToUpper`). gopls answers these from a
+    second process with `completeUnimported: true` (the main one keeps it
+    off for the other kinds). Its member answers come from its built-in
+    standard-library table and are deterministic; its package names come
+    from a background scan of GOROOT and the module cache and vary from
+    run to run (it also offers internal packages such as `httpguts`), so
+    `-strict` skips `unimported-pkg` and its gopls numbers are indicative.
+
+    | kind | fast: gopls | fast: lsplite | real Tour: gopls | real Tour: lsplite |
+    |---|---|---|---|---|
+    | unimported | 23.9 / 37.0% | 65.2 / 95.7% | 10.7 / 17.7% | 35.5 / 97.9% |
+    | unimported-pkg | ≈ 35 / 78% | 93.5 / 100% | 13.8 / 90.8% | 98.5 / 100% |
+
+    `unimported` matches lsplite's own `selector-pkg` (65.2 / 95.7% fast,
+    35.9 / 98.2% real Tour), the ceiling once the import is known. gopls's
+    misses: no expected type, prefix-only order, and no answer at all for
+    `fmt.Pri▮` when the file has no imports left. Other kinds are unchanged.
+  - **Cost** (WASM): 0.75 ms per didChange + completion for `strings.ToU▮`
+    unimported; the first `rand.▮` of a session, which decodes three
+    packages, 2.6 ms. Core WASM 2.29 MB compressed.
 
 ### Phase 6: Content pipeline
 Convert the Tour `.article` / present files into lesson JSON at build time;
@@ -326,6 +388,7 @@ code splitting (main bundle is currently 216 KB compressed).
 |---|---|
 | Main JS (compressed) | ≤ 150 KB for first paint; editor extras lazy |
 | Core analysis WASM (compressed) | ≤ 2.5 MB (2.14 MB after phase 2, 2.22 MB after phase 4) |
+| Data next to the WASM (compressed) | type data 124 KB, auto-import index 9 KB (phase 5); fetched after the WASM, never blocking it |
 | Diagnostics after a keystroke | ≤ 50 ms (debounced; 2.8 ms after phase 2) |
 | Completion response | ≤ 30 ms p95 (≈ 1–3 ms in WASM after phase 4) |
 | Editor usable while WASM loads | always: highlighting and vim never wait for the worker |

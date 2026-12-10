@@ -3,9 +3,12 @@ package complharness
 import (
 	"encoding/json"
 	"fmt"
+	"go/parser"
+	"go/token"
 	"io"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -19,19 +22,21 @@ const KeepTop = 5
 type Result struct {
 	ID       string        `json:"id"`
 	Expected string        `json:"expected"`
-	Top      []string      `json:"top"`              // first KeepTop labels, in display order
-	Rank     int           `json:"rank"`             // 0-based index of Expected in the full list, -1 if absent
-	Insert   string        `json:"insert,omitempty"` // call-snippet cases: what the expected item inserts
-	Count    int           `json:"count"`            // number of items returned
-	Err      string        `json:"err,omitempty"`    // error response, timeout or panic
-	Crash    bool          `json:"crash,omitempty"`  // the server panicked or died
+	Top      []string      `json:"top"`               // first KeepTop labels, in display order
+	Rank     int           `json:"rank"`              // 0-based index of Expected in the full list, -1 if absent
+	Insert   string        `json:"insert,omitempty"`  // call-snippet cases: what the expected item inserts
+	Imports  string        `json:"imports,omitempty"` // unimported cases: what the expected item imports
+	Count    int           `json:"count"`             // number of items returned
+	Err      string        `json:"err,omitempty"`     // error response, timeout or panic
+	Crash    bool          `json:"crash,omitempty"`   // the server panicked or died
 	Duration time.Duration `json:"-"`
 }
 
 // Item is a completion item as the harness sees it.
 type Item struct {
-	Label  string // trimmed (gopls labels "return " with a space)
-	Insert string // the text it inserts: textEdit, insertText or label
+	Label  string             // trimmed (gopls labels "return " with a space)
+	Insert string             // the text it inserts: textEdit, insertText or label
+	Edits  []lsplite.TextEdit // additionalTextEdits (an import)
 }
 
 // Completer answers completion requests. Complete sends the edited text (as
@@ -47,8 +52,17 @@ func (e crashError) Error() string { return e.msg }
 
 // Run sends every case to c, timing each request (text sync + completion).
 func Run(c Completer, cases []Case) []Result {
+	return RunSplit(c, c, cases)
+}
+
+// RunSplit sends the unimported kinds' cases to unimp and the others to c.
+func RunSplit(c, unimp Completer, cases []Case) []Result {
 	out := make([]Result, len(cases))
 	for i, cs := range cases {
+		c := c
+		if cs.Kind.NeedsUnimported() {
+			c = unimp
+		}
 		start := time.Now()
 		items, err := c.Complete(cs.Text, cs.Pos)
 		r := Result{ID: cs.ID(), Expected: cs.Expected, Duration: time.Since(start), Rank: -1, Count: len(items)}
@@ -71,10 +85,50 @@ func Run(c Completer, cases []Case) []Result {
 				r.Rank = -1
 			}
 		}
+		if cs.Import != "" && r.Rank >= 0 {
+			// Only a hit if choosing the item imports the right package.
+			added := importsAdded(cs.Text, items[r.Rank].Edits)
+			r.Imports = strings.Join(added, ",")
+			if !slices.Contains(added, cs.Import) {
+				r.Rank = -1
+			}
+		}
 		r.Top = labels[:min(KeepTop, len(labels))]
 		out[i] = r
 	}
 	return out
+}
+
+// importsAdded applies edits to text and returns the import paths the result
+// has that text hadn't.
+func importsAdded(text string, edits []lsplite.TextEdit) []string {
+	imports := func(src string) []string {
+		f, _ := parser.ParseFile(token.NewFileSet(), "", src, parser.ImportsOnly)
+		var out []string
+		if f != nil {
+			for _, is := range f.Imports {
+				p, _ := strconv.Unquote(is.Path.Value)
+				out = append(out, p)
+			}
+		}
+		return out
+	}
+	before := imports(text)
+	sorted := slices.Clone(edits)
+	sort.SliceStable(sorted, func(i, j int) bool {
+		return lsplite.OffsetOf(text, sorted[i].Range.Start) > lsplite.OffsetOf(text, sorted[j].Range.Start)
+	})
+	after := text
+	for _, e := range sorted {
+		after = after[:lsplite.OffsetOf(after, e.Range.Start)] + e.NewText + after[lsplite.OffsetOf(after, e.Range.End):]
+	}
+	var added []string
+	for _, p := range imports(after) {
+		if !slices.Contains(before, p) {
+			added = append(added, p)
+		}
+	}
+	return added
 }
 
 // Lsplite drives an lsplite.Server through Server.Handle with JSON-RPC
@@ -86,10 +140,14 @@ type Lsplite struct {
 	id      int
 }
 
-// NewLsplite starts a server with the given type-data archive.
-func NewLsplite(archive []byte) (*Lsplite, error) {
+// NewLsplite starts a server with the given type-data archive and
+// auto-import index.
+func NewLsplite(archive, index []byte) (*Lsplite, error) {
 	l := &Lsplite{s: lsplite.New(func(string) {}), uri: "file:///tour/main.go"}
 	if err := l.s.SetTypeData(archive); err != nil {
+		return nil, err
+	}
+	if err := l.s.SetImportIndex(index); err != nil {
 		return nil, err
 	}
 	if _, err := l.call("initialize", map[string]any{"capabilities": clientCapabilities}); err != nil {
@@ -182,6 +240,7 @@ func parseCompletion(raw json.RawMessage) ([]Item, error) {
 		TextEdit   *struct {
 			NewText string `json:"newText"`
 		} `json:"textEdit"`
+		AdditionalTextEdits []lsplite.TextEdit `json:"additionalTextEdits"`
 	}
 	var items []item
 	if t := strings.TrimSpace(string(raw)); t == "" || t == "null" {
@@ -217,7 +276,7 @@ func parseCompletion(raw json.RawMessage) ([]Item, error) {
 		} else if it.InsertText != "" {
 			ins = it.InsertText
 		}
-		out[i] = Item{Label: strings.TrimSpace(it.Label), Insert: ins}
+		out[i] = Item{Label: strings.TrimSpace(it.Label), Insert: ins, Edits: it.AdditionalTextEdits}
 	}
 	return out, nil
 }

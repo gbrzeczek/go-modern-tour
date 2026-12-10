@@ -56,10 +56,22 @@ const (
 	// LineTailIdent (the call's parentheses are gone too). A hit also needs
 	// the item to insert the call: its insert text must start with `name(`.
 	KindCallSnippet Kind = "call-snippet"
+	// Unimported: an import spec is removed and, at a use of the package
+	// (`pkg.Name`), the name is cut as in SelectorPkg. A hit also needs the
+	// item to add the import of that very path (math/rand, not crypto/rand).
+	KindUnimported Kind = "unimported"
+	// UnimportedPkg: the same removal, and the package name of the use is
+	// cut instead (`str|.ToUpper`); a hit is the package name with its
+	// import.
+	KindUnimportedPkg Kind = "unimported-pkg"
 )
 
 // Kinds lists every kind in report order.
-var Kinds = []Kind{KindIdent, KindSelectorPkg, KindSelectorField, KindCallArg, LineTailIdent, LineTailSelector, KindKeyword, KindDeep, KindCallSnippet}
+var Kinds = []Kind{KindIdent, KindSelectorPkg, KindSelectorField, KindCallArg, LineTailIdent, LineTailSelector, KindKeyword, KindDeep, KindCallSnippet, KindUnimported, KindUnimportedPkg}
+
+// NeedsUnimported reports whether a kind is about packages that aren't
+// imported; gopls answers those only with completeUnimported on.
+func (k Kind) NeedsUnimported() bool { return k == KindUnimported || k == KindUnimportedPkg }
 
 // Case is one completion request: Text with the cursor at Offset.
 type Case struct {
@@ -70,6 +82,7 @@ type Case struct {
 	Pos      lsplite.Position
 	Expected string // identifier the program had at the cursor
 	Also     string // another label that counts as a hit (call-arg: the whole field chain)
+	Import   string // unimported kinds: the path the item must import
 }
 
 // ID identifies a case by file, kind and cursor (1-based line:UTF-16 column
@@ -120,6 +133,46 @@ func Generate(file, src string, imp types.Importer) []Case {
 		}
 		cursor := start + max(len(kw)/2, 1)
 		add(KindKeyword, src[:cursor]+src[lineEnd(start):], cursor, kw)
+	}
+
+	// Unimported kinds: remove each import spec in turn and cut the uses of
+	// its package.
+	for _, is := range a.File.Imports {
+		if is.Name != nil {
+			continue // renamed, blank or dot imports
+		}
+		pn, ok := a.Info.Implicits[is].(*types.PkgName)
+		if !ok {
+			continue
+		}
+		start, end := pos(is)
+		start, end = specLines(src, start, end)
+		noImport := src[:start] + src[end:]
+		shift := func(o int) int { return o - (end - start) }
+		var uses []*ast.Ident
+		for id, obj := range a.Info.Uses {
+			if obj == pn {
+				uses = append(uses, id)
+			}
+		}
+		sort.Slice(uses, func(i, j int) bool { return uses[i].Pos() < uses[j].Pos() })
+		for _, id := range uses {
+			x, _ := pos(id)
+			sel := selectorOf(a.File, id)
+			if sel == nil {
+				continue
+			}
+			s, e := pos(sel.Sel)
+			s, e, x = shift(s), shift(e), shift(x)
+			cursor := s + len(sel.Sel.Name)/2
+			text := noImport[:cursor] + noImport[e:]
+			addCase(Case{File: file, Kind: KindUnimported, Text: text, Offset: cursor, Pos: lsplite.PositionOf(text, cursor),
+				Expected: sel.Sel.Name, Import: pn.Imported().Path()})
+			cursor = x + max(len(id.Name)/2, 1)
+			text = noImport[:cursor] + noImport[x+len(id.Name):]
+			addCase(Case{File: file, Kind: KindUnimportedPkg, Text: text, Offset: cursor, Pos: lsplite.PositionOf(text, cursor),
+				Expected: id.Name, Import: pn.Imported().Path()})
+		}
 	}
 
 	var stack []ast.Node
@@ -245,6 +298,41 @@ func Generate(file, src string, imp types.Importer) []Case {
 		return cases[i].Kind < cases[j].Kind
 	})
 	return cases
+}
+
+// specLines widens an import spec's span to its whole line when it is alone
+// on it, and to its whole declaration when it is `import "x"`.
+func specLines(src string, start, end int) (int, int) {
+	ls := strings.LastIndexByte(src[:start], '\n') + 1
+	le := strings.IndexByte(src[end:], '\n')
+	if le < 0 {
+		le = len(src)
+	} else {
+		le += end + 1
+	}
+	before := strings.TrimSpace(src[ls:start])
+	if before == "import" {
+		return ls, le // import "x"
+	}
+	if before == "" && strings.TrimSpace(src[end:le]) == "" {
+		return ls, le
+	}
+	return start, end
+}
+
+// selectorOf returns the selector expression whose X is id, or nil.
+func selectorOf(f *ast.File, id *ast.Ident) *ast.SelectorExpr {
+	var found *ast.SelectorExpr
+	ast.Inspect(f, func(n ast.Node) bool {
+		if found != nil || n == nil || n.Pos() > id.Pos() || n.End() < id.End() {
+			return false
+		}
+		if sel, ok := n.(*ast.SelectorExpr); ok && sel.X == id {
+			found = sel
+		}
+		return true
+	})
+	return found
 }
 
 // fieldChain reports whether e is x.f or x.f.g... with every selection a

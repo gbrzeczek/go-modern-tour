@@ -16,6 +16,7 @@ import (
 	"golang.org/x/tools/go/ast/astutil"
 	"golang.org/x/tools/go/types/typeutil"
 
+	"go-modernized-tour/analysis/importindex"
 	"go-modernized-tour/analysis/internal/fuzzy"
 )
 
@@ -56,6 +57,13 @@ type candidate struct {
 	path        []types.Object // deep completion: objects selected before obj
 	invoked     uint64         // bit i: path[i] is called, as in a.f().g
 	addressable bool
+	unimported  *unimported // obj is nil: a package or member to import
+}
+
+// unimported is a candidate from a package the file doesn't import yet.
+type unimported struct {
+	pkg *importindex.Package
+	sym *importindex.Symbol // nil for the package name itself
 }
 
 // maxDeepItems is how many deep candidates (a.b) are kept, as in gopls.
@@ -66,7 +74,8 @@ const maxSearched = 20000
 
 // CompletionOptions are the client's capabilities that change the items.
 type CompletionOptions struct {
-	Snippets bool // complete calls as name(|) when the client supports snippets
+	Snippets bool               // complete calls as name(|) when the client supports snippets
+	Imports  *importindex.Index // offer members of packages not imported yet (nil: don't)
 }
 
 // completer holds the state of one completion request.
@@ -79,10 +88,12 @@ type completer struct {
 	exp       types.Type            // expected type at the cursor, nil if unknown
 	want      func(types.Type) bool // a coarser expectation when exp is nil
 	member    string                // the selector after the cursor: x.member
-	inType    bool                  // the cursor is where a type is expected
-	constr    *types.Interface      // ... a type argument with this constraint
-	typeWant  types.Type            // ... this type, known from the context (p = make([]▮, n))
-	inDecl    bool                  // ... directly in a type declaration
+	index     *importindex.Index    // auto-import, may be nil
+	imp       types.Importer
+	inType    bool             // the cursor is where a type is expected
+	constr    *types.Interface // ... a type argument with this constraint
+	typeWant  types.Type       // ... this type, known from the context (p = make([]▮, n))
+	inDecl    bool             // ... directly in a type declaration
 	matcher   *fuzzy.Matcher
 	prefix    string // typed part of the identifier
 	assignees int    // x, y := ▮ or var x, y = ▮: the number of variables
@@ -148,6 +159,8 @@ func Complete(src string, off int, imp types.Importer, last *Analysis, opts Comp
 		matcher: fuzzy.NewMatcher(src[start:off]),
 		prefix:  src[start:off],
 		seen:    map[string]bool{},
+		index:   opts.Imports,
+		imp:     imp,
 	}
 	if c.inCommentOrString() {
 		return items
@@ -176,6 +189,7 @@ func Complete(src string, off int, imp types.Importer, last *Analysis, opts Comp
 	} else if c.inType = c.typePosition(0); c.inType {
 		c.lexical()
 		c.deepSearch()
+		c.unimportedPackages()
 		if c.constr == nil {
 			c.typeKeywords()
 		}
@@ -183,6 +197,7 @@ func Complete(src string, off int, imp types.Importer, last *Analysis, opts Comp
 		c.exp = c.expectedType(0)
 		c.lexical()
 		c.deepSearch()
+		c.unimportedPackages()
 		c.keywords()
 	}
 
@@ -196,9 +211,43 @@ func Complete(src string, off int, imp types.Importer, last *Analysis, opts Comp
 		c.items = c.items[:maxItems]
 	}
 	qual := types.RelativeTo(a.Pkg)
+	imports := map[string][]TextEdit{} // by path
 	for i, cand := range c.items {
 		item := CompletionItem{Label: cand.label, Kind: kindKeyword, SortText: fmt.Sprintf("%05d", i)}
-		if cand.obj != nil {
+		if u := cand.unimported; u != nil {
+			edits, ok := imports[u.pkg.Path]
+			if !ok {
+				if e, ok := importEdit(a, src, off, u.pkg.Path); ok {
+					edits = []TextEdit{e}
+				}
+				imports[u.pkg.Path] = edits
+			}
+			if edits == nil {
+				continue
+			}
+			item.AdditionalTextEdits = edits
+			item.Kind, item.Detail = kindModule, strconvQuote(u.pkg.Path)
+			if cand.obj != nil {
+				item.Kind = itemKind(cand.obj)
+				item.Detail = detail(cand.obj, qual) + " (from " + strconvQuote(u.pkg.Path) + ")"
+				if opts.Snippets && !hasParens {
+					if args, ok := callArgs(cand.obj); ok {
+						item.InsertText, item.InsertTextFormat = cand.label+args, snippetFormat
+					}
+				}
+			} else if s := u.sym; s != nil {
+				item.Kind = symbolKind(s.Kind)
+				item.Detail = "(from " + strconvQuote(u.pkg.Path) + ")"
+				if opts.Snippets && !hasParens {
+					switch s.Kind {
+					case importindex.Func:
+						item.InsertText, item.InsertTextFormat = cand.label+"(${1:})", snippetFormat
+					case importindex.FuncNoArg:
+						item.InsertText, item.InsertTextFormat = cand.label+"()", snippetFormat
+					}
+				}
+			}
+		} else if cand.obj != nil {
 			item.Kind = itemKind(cand.obj)
 			item.Detail = detail(cand.obj, qual)
 			if opts.Snippets && !hasParens {
@@ -372,7 +421,9 @@ func (c *completer) addCandidate(cand candidate) {
 		score *= 1.1
 	}
 	if len(cand.path) == 0 {
-		c.addScored(obj.Name(), obj, score)
+		if m := c.matcher.Score(obj.Name()); m > 0 {
+			c.items = append(c.items, candidate{obj: obj, label: obj.Name(), score: score * float64(m), unimported: cand.unimported})
+		}
 		return
 	}
 	// Deep: lower the score with depth, name it by its path, and keep it
@@ -471,10 +522,128 @@ func (c *completer) selector(sel *ast.SelectorExpr) {
 	}
 	tv, ok := c.a.Info.Types[sel.X]
 	if !ok || tv.Type == nil || !validType(tv.Type) {
+		if id, ok := sel.X.(*ast.Ident); ok && c.undefined(id) {
+			c.unimportedMembers(id.Name)
+		}
 		return
 	}
 	c.methodsAndFields(tv.Type, tv.Addressable(), c.enqueue)
 }
+
+// undefined reports whether id names nothing in scope at the cursor.
+func (c *completer) undefined(id *ast.Ident) bool {
+	if c.a.Info.Uses[id] != nil || c.a.Info.Defs[id] != nil {
+		return false
+	}
+	scope := c.a.Pkg.Scope().Innermost(c.pos)
+	if scope == nil {
+		scope = c.a.Pkg.Scope()
+	}
+	_, obj := scope.LookupParent(id.Name, c.pos)
+	return obj == nil
+}
+
+// unimportedMembers completes pkg.▮ when no pkg is in scope: the members of
+// the importable packages named pkg, each with the edit that imports it.
+// The packages are decoded from the type data (once; the importer keeps
+// them), so their members are scored like those of an imported package,
+// expected type included. Packages sharing the name rank by how common
+// they are (math/rand before crypto/rand): the most common at full score,
+// the others lower in proportion to their use, down to half. gopls
+// (completeUnimported) scores these by the typed prefix alone and lists
+// same-name packages by path.
+func (c *completer) unimportedMembers(name string) {
+	pkgs := c.index.ByName(name)
+	for _, p := range pkgs {
+		weight := 1.0
+		if top := pkgs[0].Uses; top > 0 {
+			weight = 0.5 + 0.5*float64(p.Uses)/float64(top)
+		}
+		u := &unimported{pkg: p}
+		if pkg, err := c.imp.Import(p.Path); err == nil {
+			scope := pkg.Scope()
+			for _, name := range scope.Names() {
+				if obj := scope.Lookup(name); obj.Exported() {
+					if c.inType {
+						if _, ok := obj.(*types.TypeName); !ok {
+							continue // only types fit
+						}
+					}
+					c.addCandidate(candidate{obj: obj, score: stdScore * weight, unimported: u})
+				}
+			}
+			continue
+		}
+		// Not in the type data (it should be): the index's names alone.
+		for i := range p.Symbols {
+			sym := p.Symbol(i)
+			if c.inType && !strings.ContainsRune("tsi", rune(sym.Kind)) {
+				continue
+			}
+			if m := c.matcher.Score(sym.Name); m > 0 {
+				c.items = append(c.items, candidate{label: sym.Name, score: stdScore * weight * float64(m),
+					unimported: &unimported{pkg: p, sym: &sym}})
+			}
+		}
+	}
+}
+
+// maxUnimportedPackages is how many package names are offered for import,
+// as in gopls.
+const maxUnimportedPackages = 5
+
+// unimportedPackages offers the names of importable packages that start with
+// the typed prefix and that nothing in scope hides, with the edit that
+// imports them. As in gopls, nothing is offered without a prefix, at most
+// five, scored (1 + 0.1×7)/2 (gopls's score for a standard library
+// package); here also weighted by how common the package is, and, as for
+// names in scope, × 10 when the package has the member that follows
+// (`rand|.Intn` wants math/rand, which has Intn; crypto/rand hasn't).
+func (c *completer) unimportedPackages() {
+	if c.index == nil || c.prefix == "" {
+		return
+	}
+	var pkgs []*importindex.Package
+	for _, p := range c.index.Packages {
+		if strings.HasPrefix(p.Name, c.prefix) && !c.seen[p.Name] {
+			pkgs = append(pkgs, p)
+		}
+	}
+	sort.SliceStable(pkgs, func(i, j int) bool {
+		if pkgs[i].Uses != pkgs[j].Uses {
+			return pkgs[i].Uses > pkgs[j].Uses
+		}
+		return pkgs[i].Path < pkgs[j].Path
+	})
+	maxUses := float64(c.index.MaxUses())
+	for _, p := range pkgs[:min(len(pkgs), maxUnimportedPackages)] {
+		score := (stdScore + .1*7) / 2 * (0.5 + 0.5*float64(p.Uses)/maxUses)
+		if c.member != "" && p.Has(c.member) {
+			score *= highScore // x.Name with x being completed: x has Name
+		}
+		if m := c.matcher.Score(p.Name); m > 0 {
+			c.items = append(c.items, candidate{label: p.Name, score: score * float64(m), unimported: &unimported{pkg: p}})
+		}
+	}
+}
+
+func symbolKind(k byte) int {
+	switch k {
+	case importindex.Func, importindex.FuncNoArg:
+		return kindFunction
+	case importindex.Const:
+		return kindConstant
+	case importindex.Struct:
+		return kindStruct
+	case importindex.Interface:
+		return kindInterface
+	case importindex.Type:
+		return kindClass
+	}
+	return kindVariable
+}
+
+func strconvQuote(s string) string { return `"` + s + `"` }
 
 func (c *completer) methodsAndFields(typ types.Type, addressable bool, add func(types.Object, float64, bool)) {
 	var mset *types.MethodSet

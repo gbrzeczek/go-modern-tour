@@ -2,7 +2,7 @@
 
 An interactive Go tutorial in the spirit of *A Tour of Go*, with a real editor:
 syntax highlighting, language-server features (diagnostics, formatting,
-completion, signature help, and soon hover, rename, auto-import), vim mode, keyboard shortcuts and
+completion with auto-import, signature help, and soon hover and rename), vim mode, keyboard shortcuts and
 color schemes. Language intelligence runs **entirely in the browser**, as Go
 compiled to WebAssembly.
 
@@ -12,7 +12,7 @@ compiled to WebAssembly.
 ┌──────────── Main thread ─────────────┐    ┌──── Web Worker: analysis.wasm ─────┐
 │ SolidJS shell + lessons              │    │ lsplite: single-file Go LSP        │
 │ CodeMirror 6                         │◄──►│ go/parser, go/types, go/format     │
-│  ├ @codemirror/lang-go (Lezer)       │LSP │ (stdlib export data: TODO)         │
+│  ├ @codemirror/lang-go (Lezer)       │LSP │ stdlib type data, import index     │
 │  ├ @replit/codemirror-vim, themes    │JSON└────────────────────────────────────┘
 │  └ @codemirror/lsp-client ─ postMessage
 │ Run ─► /api/compile (Go Playground backend)
@@ -22,8 +22,8 @@ compiled to WebAssembly.
 | Path | What |
 |---|---|
 | `analysis/lsplite` | The language server (pure Go, unit-tested natively) |
-| `analysis/cmd/analysis` | WASM entry point exposing `lspliteSend` / `lspliteSetTypeData` / `lspliteOnNotify` |
-| `analysis/cmd/gendata` | Generates the type data (stdlib + `x/tour` export data) loaded next to the WASM |
+| `analysis/cmd/analysis` | WASM entry point exposing `lspliteSend` / `lspliteSetTypeData` / `lspliteSetImportIndex` / `lspliteOnNotify` |
+| `analysis/cmd/gendata` | Generates the type data (stdlib + `x/tour` export data) and the auto-import index, loaded next to the WASM |
 | `analysis/cmd/complharness` | Completion test harness: scores lsplite's completions against gopls (`analysis/internal/complharness`) |
 | `analysis/internal/fuzzy` | gopls's fuzzy matcher (copied, BSD-3), used to filter and score completions |
 | `web/src/lsp` | Worker that hosts the WASM + postMessage transport for the LSP client |
@@ -65,7 +65,7 @@ See [docs/PLAN.md](docs/PLAN.md) for the full implementation plan. In short:
 2. **Type checking** (done): stdlib + `x/tour` type data, compiler-identical errors, remove-unused-import fix.
 3. **Completion test harness** (done): generated mid-edit cases, gopls as the reference.
 4. **Completion** (done): scope-aware, expected-type ranking, mid-edit recovery, deep completion, call snippets, keywords; at or above gopls on the harness.
-5. **Signature help, auto-import, hover docs, rename** (in progress: signature help done).
+5. **Signature help, auto-import, hover docs, rename** (in progress: signature help and auto-import done).
 6. **Content pipeline** for the BSD-licensed Tour of Go lessons.
 7. **Offline and polish**: service worker, Yaegi fallback, IndexedDB progress.
 

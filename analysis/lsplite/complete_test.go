@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"go-modernized-tour/analysis/importindex"
 )
 
 // completeAt opens src (with "|" marking the cursor) in a server with type
@@ -23,6 +25,9 @@ func completeAt(t *testing.T, src string) []CompletionItem {
 	s := New(func(string) {})
 	testImporter(t) // generates the archive once
 	if err := s.SetTypeData(archive); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetImportIndex(importIndex); err != nil {
 		t.Fatal(err)
 	}
 	s.Handle(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{"textDocument":{"completion":{"completionItem":{"snippetSupport":true}}}}}}`)
@@ -190,14 +195,22 @@ func BenchmarkComplete(b *testing.B) {
 	for _, bc := range []struct{ name, src, want string }{
 		{"selector", "package main\n\nimport (\n\t\"fmt\"\n\t\"strings\"\n)\n\nfunc main() {\n\tfor _, w := range strings.Fields(\"a b\") {\n\t\tfmt.Println(strings.|\n\t}\n}\n", `"Fields"`},
 		{"prefix", prefix, `"label"`},
+		{"unimported", "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tfmt.Println(strings.ToU|\n}\n", `"ToUpper"`},
 	} {
 		b.Run(bc.name, func(b *testing.B) {
 			data, err := os.ReadFile("../../web/src/lsp/typedata.bin")
 			if err != nil {
 				b.Skip("run `make wasm` first:", err)
 			}
+			index, err := os.ReadFile("../../web/src/lsp/imports.json")
+			if err != nil {
+				b.Skip("run `make wasm` first:", err)
+			}
 			s := New(func(string) {})
 			if err := s.SetTypeData(data); err != nil {
+				b.Fatal(err)
+			}
+			if err := s.SetImportIndex(index); err != nil {
 				b.Fatal(err)
 			}
 			s.Handle(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{"textDocument":{"completion":{"completionItem":{"snippetSupport":true}}}}}}`)
@@ -218,6 +231,35 @@ func BenchmarkComplete(b *testing.B) {
 				s.Handle(req)
 			}
 		})
+	}
+}
+
+// BenchmarkCompleteUnimportedCold measures the first `rand.` of a session
+// when rand isn't imported: it decodes math/rand, crypto/rand and
+// math/rand/v2 from the type data.
+func BenchmarkCompleteUnimportedCold(b *testing.B) {
+	data, err := os.ReadFile("../../web/src/lsp/typedata.bin")
+	if err != nil {
+		b.Skip("run `make wasm` first:", err)
+	}
+	index, err := os.ReadFile("../../web/src/lsp/imports.json")
+	if err != nil {
+		b.Skip("run `make wasm` first:", err)
+	}
+	ix, err := importindex.Read(index)
+	if err != nil {
+		b.Fatal(err)
+	}
+	src := "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tfmt.Println(rand.)\n}\n"
+	off := strings.Index(src, "rand.") + len("rand.")
+	for range b.N {
+		b.StopTimer()
+		imp, _ := NewImporter(data)
+		last := Check(src, imp) // fmt decoded, as after the didChange
+		b.StartTimer()
+		if items := Complete(src, off, imp, last, CompletionOptions{Imports: ix}); len(items) == 0 {
+			b.Fatal("no items")
+		}
 	}
 }
 

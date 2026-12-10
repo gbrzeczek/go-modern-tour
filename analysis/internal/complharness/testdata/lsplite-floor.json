@@ -1,8 +1,8 @@
 {
 	"all": {
-		"cases": 612,
-		"top1": 400,
-		"top5": 549
+		"cases": 704,
+		"top1": 473,
+		"top5": 639
 	},
 	"call-arg": {
 		"cases": 50,
@@ -48,5 +48,15 @@
 		"cases": 46,
 		"top1": 30,
 		"top5": 44
+	},
+	"unimported": {
+		"cases": 46,
+		"top1": 30,
+		"top5": 44
+	},
+	"unimported-pkg": {
+		"cases": 46,
+		"top1": 43,
+		"top5": 46
 	}
 }

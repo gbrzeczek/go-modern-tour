@@ -27,6 +27,17 @@ var GoplsSettings = map[string]any{
 	"usePlaceholders":    false,
 }
 
+// GoplsUnimportedSettings are used for the unimported kinds only, by a
+// second gopls process. Members of standard library packages then come from
+// gopls's built-in symbol table, which doesn't depend on the machine;
+// x/tour members and package names may come from the module cache, which
+// the temporary module fills with golang.org/x/tour only.
+var GoplsUnimportedSettings = map[string]any{
+	"completionBudget":   "0s",
+	"completeUnimported": true,
+	"usePlaceholders":    false,
+}
+
 // Gopls drives a gopls process over stdio JSON-RPC. The edited program lives
 // in a temporary module that requires golang.org/x/tour, so Tour programs
 // type-check as they do on the Playground.
@@ -64,7 +75,7 @@ func GoplsVersion(path string) (string, error) {
 // StartGopls starts gopls (path to the binary) in a fresh temporary module.
 // goSum is the content of the go.sum to use (the analysis module's, which
 // covers golang.org/x/tour).
-func StartGopls(path string, goSum []byte) (*Gopls, error) {
+func StartGopls(path string, goSum []byte, settings map[string]any) (*Gopls, error) {
 	dir, err := os.MkdirTemp("", "complharness-")
 	if err != nil {
 		return nil, err
@@ -99,7 +110,7 @@ func StartGopls(path string, goSum []byte) (*Gopls, error) {
 		"processId":             os.Getpid(),
 		"rootUri":               "file://" + filepath.ToSlash(dir),
 		"workspaceFolders":      []map[string]any{{"uri": "file://" + filepath.ToSlash(dir), "name": "tourcheck"}},
-		"initializationOptions": GoplsSettings,
+		"initializationOptions": settings,
 		"capabilities":          clientCapabilities,
 	})
 	if err != nil {

@@ -33,6 +33,7 @@ import (
 func main() {
 	root := flag.String("root", ".", "analysis module directory")
 	typedataPath := flag.String("typedata", "../web/src/lsp/typedata.bin", "type-data archive (generated if missing)")
+	flag.StringVar(&importsPath, "imports", "../web/src/lsp/imports.json", "auto-import index (generated with the type data if missing)")
 	baselinePath := flag.String("baseline", "internal/complharness/testdata/gopls-baseline.json", "gopls baseline file")
 	goplsPath := flag.String("gopls", "", "gopls binary: run gopls live instead of reading the baseline")
 	update := flag.Bool("update", false, "rewrite the baseline from a live gopls run (needs -gopls)")
@@ -50,6 +51,7 @@ func main() {
 
 var (
 	floorPath   string
+	importsPath string
 	recordFloor bool
 )
 
@@ -59,8 +61,9 @@ func run(root, typedataPath, baselinePath, goplsPath, tourDir string, update, st
 		return fmt.Errorf("-update needs -gopls and covers only the fast corpus (no -tour)")
 	}
 	archive, err := os.ReadFile(under(root, typedataPath))
-	if err != nil {
-		if archive, err = gendata.Generate(root, gendata.Packages); err != nil {
+	index, err2 := os.ReadFile(under(root, importsPath))
+	if err != nil || err2 != nil {
+		if archive, index, err = gendata.GenerateWithIndex(root, gendata.Packages); err != nil {
 			return err
 		}
 	}
@@ -98,12 +101,17 @@ func run(root, typedataPath, baselinePath, goplsPath, tourDir string, update, st
 		if err != nil {
 			return err
 		}
-		g, err := complharness.StartGopls(goplsPath, goSum)
+		g, err := complharness.StartGopls(goplsPath, goSum, complharness.GoplsSettings)
 		if err != nil {
 			return fmt.Errorf("starting gopls: %v", err)
 		}
-		results["gopls"] = complharness.Run(g, cases)
+		gu, err := complharness.StartGopls(goplsPath, goSum, complharness.GoplsUnimportedSettings)
+		if err != nil {
+			return fmt.Errorf("starting gopls: %v", err)
+		}
+		results["gopls"] = complharness.RunSplit(g, gu, cases)
 		g.Close()
+		gu.Close()
 		timed["gopls"] = true
 	} else if baseErr != nil {
 		return baseErr
@@ -112,7 +120,7 @@ func run(root, typedataPath, baselinePath, goplsPath, tourDir string, update, st
 		results["gopls"] = baseline.Results
 	}
 
-	l, err := complharness.NewLsplite(archive)
+	l, err := complharness.NewLsplite(archive, index)
 	if err != nil {
 		return err
 	}
@@ -146,13 +154,21 @@ func run(root, typedataPath, baselinePath, goplsPath, tourDir string, update, st
 			fmt.Println("wrote", baselinePath)
 			baseErr = nil
 		} else if baseErr == nil {
-			diff := 0
+			diff, skipped := 0, 0
 			for i, r := range results["gopls"] {
+				if cases[i].Kind == complharness.KindUnimportedPkg {
+					// gopls finds unimported package names by scanning
+					// GOROOT and the module cache in the background; which
+					// ones it has found when it answers varies by run.
+					skipped++
+					continue
+				}
 				if r.Rank != baseline.Results[i].Rank {
 					diff++
 				}
 			}
-			fmt.Printf("live gopls vs baseline: %d of %d cases rank the expected identifier differently\n", diff, len(cases))
+			fmt.Printf("live gopls vs baseline: %d of %d cases rank the expected identifier differently (%d %s cases not compared)\n",
+				diff, len(cases)-skipped, skipped, complharness.KindUnimportedPkg)
 			if strict && diff > 0 {
 				baseErr = fmt.Errorf("gopls results differ from the baseline; rerun with -v to see them, or `make baseline` to rewrite it")
 			}

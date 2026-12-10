@@ -12,15 +12,17 @@ import (
 // harness can compare against gopls without running it. It is regenerated
 // with `make baseline` whenever the corpus or the generator changes.
 type Baseline struct {
-	Gopls    string                `json:"gopls"`    // `gopls version` output
-	Settings map[string]any        `json:"settings"` // initializationOptions used
-	Timing   map[string][2]float64 `json:"timing"`   // kind -> {p50, p95} in ms (informational)
-	Results  []Result              `json:"results"`
+	Gopls    string         `json:"gopls"`    // `gopls version` output
+	Settings map[string]any `json:"settings"` // initializationOptions used
+	// UnimportedSettings are those of the unimported kinds.
+	UnimportedSettings map[string]any        `json:"unimportedSettings"`
+	Timing             map[string][2]float64 `json:"timing"` // kind -> {p50, p95} in ms (informational)
+	Results            []Result              `json:"results"`
 }
 
 // NewBaseline records gopls results.
 func NewBaseline(version string, rs []Result) *Baseline {
-	b := &Baseline{Gopls: version, Settings: GoplsSettings, Timing: map[string][2]float64{}, Results: rs}
+	b := &Baseline{Gopls: version, Settings: GoplsSettings, UnimportedSettings: GoplsUnimportedSettings, Timing: map[string][2]float64{}, Results: rs}
 	ms := func(d time.Duration) float64 { return float64(d.Microseconds()/10) / 100 }
 	for k, group := range ByKind(rs) {
 		s := Summarize(group)
@@ -48,10 +50,11 @@ func LoadBaseline(path string) (*Baseline, error) {
 func (b *Baseline) Save(path string) error {
 	var buf bytes.Buffer
 	head, _ := json.Marshal(struct {
-		Gopls    string                `json:"gopls"`
-		Settings map[string]any        `json:"settings"`
-		Timing   map[string][2]float64 `json:"timing"`
-	}{b.Gopls, b.Settings, b.Timing})
+		Gopls              string                `json:"gopls"`
+		Settings           map[string]any        `json:"settings"`
+		UnimportedSettings map[string]any        `json:"unimportedSettings"`
+		Timing             map[string][2]float64 `json:"timing"`
+	}{b.Gopls, b.Settings, b.UnimportedSettings, b.Timing})
 	buf.Write(head[:len(head)-1])
 	buf.WriteString(",\n\"results\": [\n")
 	for i, r := range b.Results {

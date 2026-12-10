@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"reflect"
@@ -20,11 +21,12 @@ var (
 	archiveOnce sync.Once
 	archive     []byte
 	archiveErr  error
+	importIndex []byte
 )
 
 func testArchive(t *testing.T) []byte {
 	t.Helper()
-	archiveOnce.Do(func() { archive, archiveErr = gendata.Generate(".", gendata.Packages) })
+	archiveOnce.Do(func() { archive, importIndex, archiveErr = gendata.GenerateWithIndex(".", gendata.Packages) })
 	if archiveErr != nil {
 		t.Fatalf("generating type data: %v", archiveErr)
 	}
@@ -126,10 +128,10 @@ func TestGenerate(t *testing.T) {
 func TestParseCompletion(t *testing.T) {
 	for raw, want := range map[string][]Item{
 		`null`:                          nil,
-		`[{"label":"b"},{"label":"a"}]`: {{"a", "a"}, {"b", "b"}},
-		`{"isIncomplete":false,"items":[{"label":"x","sortText":"2"},{"label":"y","sortText":"1"}]}`: {{"y", "y"}, {"x", "x"}},
+		`[{"label":"b"},{"label":"a"}]`: {{Label: "a", Insert: "a"}, {Label: "b", Insert: "b"}},
+		`{"isIncomplete":false,"items":[{"label":"x","sortText":"2"},{"label":"y","sortText":"1"}]}`: {{Label: "y", Insert: "y"}, {Label: "x", Insert: "x"}},
 		`{"items":[]}`: {},
-		`[{"label":"return ","insertText":"return "},{"label":"f","textEdit":{"newText":"f($1)"},"insertText":"f"}]`: {{"f", "f($1)"}, {"return", "return "}},
+		`[{"label":"return ","insertText":"return "},{"label":"f","textEdit":{"newText":"f($1)"},"insertText":"f"}]`: {{Label: "f", Insert: "f($1)"}, {Label: "return", Insert: "return "}},
 	} {
 		got, err := parseCompletion(json.RawMessage(raw))
 		if err != nil || !reflect.DeepEqual(got, want) {
@@ -162,7 +164,7 @@ func TestRunScoring(t *testing.T) {
 		case 4:
 			return nil, crashError{"panic"}
 		}
-		return []Item{{"a", "a(${1:})"}, {"b", "b"}, {"c", "c"}}, nil
+		return []Item{{Label: "a", Insert: "a(${1:})"}, {Label: "b", Insert: "b"}, {Label: "c", Insert: "c"}}, nil
 	}), cases)
 	if rs[4].Rank != 0 || rs[4].Insert != "a(${1:})" || rs[5].Rank != -1 {
 		t.Errorf("call snippets scored wrong: %+v %+v", rs[4], rs[5])
@@ -198,7 +200,7 @@ func TestFastCorpus(t *testing.T) {
 	if err := b.Matches(cases); err != nil {
 		t.Fatal(err)
 	}
-	l, err := NewLsplite(testArchive(t))
+	l, err := NewLsplite(testArchive(t), importIndex)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +259,7 @@ func TestGoplsClient(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g, err := StartGopls(path, goSum)
+	g, err := StartGopls(path, goSum, GoplsSettings)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -274,3 +276,45 @@ func TestGoplsClient(t *testing.T) {
 		}
 	}
 }
+
+func TestGenerateUnimported(t *testing.T) {
+	src := "package main\n\nimport (\n\t\"fmt\"\n\t\"strings\"\n)\n\nfunc main() {\n\tfmt.Println(strings.ToUpper(\"a\"))\n}\n"
+	var got []string
+	for _, c := range Generate("u.go", src, testImporter(t)) {
+		if !c.Kind.NeedsUnimported() {
+			continue
+		}
+		if c.Import == "" || strings.Contains(c.Text, `"`+c.Import+`"`) {
+			t.Errorf("%s: import %q not removed:\n%s", c.ID(), c.Import, c.Text)
+		}
+		line := c.Text[strings.LastIndexByte(c.Text[:c.Offset], '\n')+1 : c.Offset]
+		got = append(got, fmt.Sprintf("%s %s %s %q", c.Kind, c.Expected, c.Import, line))
+	}
+	want := []string{
+		`unimported-pkg fmt fmt "\tf"`,
+		`unimported Println fmt "\tfmt.Pri"`,
+		`unimported-pkg strings strings "\tfmt.Println(str"`,
+		`unimported ToUpper strings "\tfmt.Println(strings.ToU"`,
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+
+	// A hit needs the item to import the expected path.
+	cs := Case{File: "r.go", Kind: KindUnimported, Text: "package main\n\nfunc main() { rand.I }\n", Expected: "Intn", Import: "math/rand"}
+	edit := func(path string) []lsplite.TextEdit {
+		p := lsplite.Position{Line: 0, Character: 12}
+		return []lsplite.TextEdit{{Range: lsplite.Range{Start: p, End: p}, NewText: "\n\nimport \"" + path + "\""}}
+	}
+	for path, rank := range map[string]int{"math/rand": 0, "crypto/rand": -1} {
+		r := Run(fixed{{Label: "Intn", Edits: edit(path)}}, []Case{cs})[0]
+		if r.Rank != rank || r.Imports != path {
+			t.Errorf("importing %s: rank %d (imports %q), want %d", path, r.Rank, r.Imports, rank)
+		}
+	}
+}
+
+// fixed is a Completer that always answers the same items.
+type fixed []Item
+
+func (f fixed) Complete(string, lsplite.Position) ([]Item, error) { return f, nil }

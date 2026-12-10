@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"go/format"
 	"go/types"
+
+	"go-modernized-tour/analysis/importindex"
 )
 
 // Server holds the open documents. It is not safe for concurrent use; the
@@ -15,6 +17,7 @@ type Server struct {
 	docs     map[string]string
 	analyses map[string]*Analysis // latest check of each open document
 	imp      *Importer            // nil until type data is loaded
+	index    *importindex.Index   // auto-import index, nil until loaded
 	notify   func(msg string)     // server -> client messages
 	snippets bool                 // the client supports snippet completions
 }
@@ -207,6 +210,7 @@ func Diagnose(src string) []Diagnostic { return Check(src, nil).Diagnostics }
 
 func (s *Server) publishDiagnostics(uri string) {
 	a := Check(s.docs[uri], s.importer())
+	s.addImportFixes(a)
 	s.analyses[uri] = a
 	b, _ := json.Marshal(map[string]any{
 		"jsonrpc": "2.0",
@@ -251,12 +255,13 @@ type CompletionList struct {
 }
 
 type CompletionItem struct {
-	Label            string `json:"label"`
-	Kind             int    `json:"kind,omitempty"`
-	Detail           string `json:"detail,omitempty"`
-	SortText         string `json:"sortText,omitempty"`
-	InsertText       string `json:"insertText,omitempty"`
-	InsertTextFormat int    `json:"insertTextFormat,omitempty"` // 2: snippet
+	Label               string     `json:"label"`
+	Kind                int        `json:"kind,omitempty"`
+	Detail              string     `json:"detail,omitempty"`
+	SortText            string     `json:"sortText,omitempty"`
+	InsertText          string     `json:"insertText,omitempty"`
+	InsertTextFormat    int        `json:"insertTextFormat,omitempty"` // 2: snippet
+	AdditionalTextEdits []TextEdit `json:"additionalTextEdits,omitempty"`
 }
 
 const snippetFormat = 2
@@ -265,5 +270,5 @@ const snippetFormat = 2
 // measured by internal/complharness.
 func (s *Server) complete(uri string, pos Position) CompletionList {
 	src := s.docs[uri]
-	return CompletionList{Items: Complete(src, OffsetOf(src, pos), s.importer(), s.analyses[uri], CompletionOptions{Snippets: s.snippets})}
+	return CompletionList{Items: Complete(src, OffsetOf(src, pos), s.importer(), s.analyses[uri], CompletionOptions{Snippets: s.snippets, Imports: s.index})}
 }

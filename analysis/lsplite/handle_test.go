@@ -16,6 +16,9 @@ func openServer(t *testing.T, src string) *Server {
 	if err := s.SetTypeData(archive); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.SetImportIndex(importIndex); err != nil {
+		t.Fatal(err)
+	}
 	s.Handle(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{"textDocument":{"completion":{"completionItem":{"snippetSupport":true}}}}}}`)
 	open, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "method": "textDocument/didOpen",
 		"params": map[string]any{"textDocument": map[string]any{"uri": "file:///main.go", "text": src}}})

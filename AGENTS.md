@@ -8,9 +8,9 @@ starting a feature, and update it when a phase lands or a decision changes.
 
 - `analysis/`: Go module. `lsplite/` is the language server (pure Go, tested
   natively); `cmd/analysis/` is the WASM entry point (`js && wasm` build tag);
-  `typedata/` is the type-data archive format; `cmd/gendata/` +
-  `internal/gendata/` generate it (the importable package list is
-  `gendata.Packages`); `cmd/complharness/` + `internal/complharness/` are the
+  `typedata/` is the type-data archive format and `importindex/` the
+  auto-import index; `cmd/gendata/` + `internal/gendata/` generate both
+  (the importable package list is `gendata.Packages`); `cmd/complharness/` + `internal/complharness/` are the
   completion test harness (lsplite vs a recorded gopls baseline);
   `internal/fuzzy/` is gopls's fuzzy matcher (copied, BSD).
 - `web/`: Vite + SolidJS 1.x + CodeMirror 6. `src/lsp/` (worker + transport),
@@ -24,7 +24,7 @@ make setup   # npm ci + build the WASM
 make dev     # dev server on :5173 (rebuilds WASM first)
 make test    # builds the WASM, then go vet, go test, wasm vet, TS typecheck — run before every commit
 make build   # production bundle
-make wasm    # after any change under analysis/ (also regenerates typedata.bin)
+make wasm    # after any change under analysis/ (also regenerates typedata.bin and imports.json)
 make baseline      # after changing the corpus or the case generator: installs gopls v0.20.0, rewrites the gopls baseline
 make floor         # after improving completion: records lsplite's scores as the floor make test enforces
 make harness-full  # live gopls must match the baseline (CI runs this); add TOUR_DIR=... for the real Tour
@@ -59,6 +59,9 @@ env -i PATH="$PATH" HOME="$HOME" GOOS=js GOARCH=wasm go test -exec="$(go env GOR
   `make floor`, and commit both files. Completion scoring mirrors gopls
   (`lsplite/complete.go`); tune against the fast corpus, then check the real
   Tour (`make harness-full TOUR_DIR=...`) so rules don't overfit.
+- Completion in the editor goes through our own source
+  (`web/src/lsp/completion.ts`), not lsp-client's: it applies
+  `additionalTextEdits` of snippet items (auto-import needs both).
 - Quick fixes travel in `Diagnostic.data.fixes` (see `web/src/lsp/diagnostics.ts`);
   also serve them from `textDocument/codeAction`.
 - LSP positions are UTF-16. Always convert with `lsplite.OffsetOf` /
@@ -67,8 +70,8 @@ env -i PATH="$PATH" HOME="$HOME" GOOS=js GOARCH=wasm go test -exec="$(go env GOR
   lazily. Watch the size budgets in `docs/PLAN.md` and report bundle-size
   changes in PR descriptions.
 - Highlighting and vim must never wait for the worker.
-- `web/src/lsp/analysis.wasm`, `typedata.bin` and `wasm_exec.js` are build
-  outputs (gitignored). `golang.org/x/tour` stays in go.mod through
+- `web/src/lsp/analysis.wasm`, `typedata.bin`, `imports.json` and
+  `wasm_exec.js` are build outputs (gitignored). `golang.org/x/tour` stays in go.mod through
   `internal/gendata/tourdeps.go`, which has a build tag that is never set.
 - Solid stays on 1.x until vite-plugin-solid supports Solid 2.
 - Code copied from gopls / x/tools (BSD-3) keeps its license header and is

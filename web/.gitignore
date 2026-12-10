@@ -3,3 +3,4 @@ dist/
 src/lsp/analysis.wasm
 src/lsp/wasm_exec.js
 src/lsp/typedata.bin
+src/lsp/imports.json
