@@ -115,12 +115,22 @@ cloudflared). In addition:
    sudo apt-get update && sudo apt-get install -y runsc
    sudo runsc install            # adds "runsc" to /etc/docker/daemon.json
    sudo systemctl reload docker  # reload, not restart: running containers stay up
-   docker info --format '{{json .Runtimes}}'   # must list "runsc"
-   docker run --rm --runtime=runsc --network=none busybox uname -a   # prints a 4.x "gvisor" kernel
+   # Check as `deploy`: that is the daemon the release workflow and up.sh use.
+   sudo -u deploy docker info --format '{{json .Runtimes}}'   # must list "runsc"
+   sudo -u deploy docker ps --format '{{.Names}}'             # splittr and cloudflared are here
+   sudo -u deploy docker run --rm --runtime=runsc --network=none busybox uname -a   # a 4.x "gvisor" kernel
    ```
 
    `runsc` then updates with the system's packages. `up.sh` refuses to
    deploy if Docker doesn't list the runtime.
+
+   **Which daemon:** everything here uses the system (rootful) daemon at
+   `/var/run/docker.sock`: `runsc install` configures it, `deploy` reaches
+   it through the `docker` group, and the `sandbox` service mounts its
+   socket. On this server a plain `docker` in an admin's own shell talks to
+   a different daemon (rootless or another context), so "unknown or invalid
+   runtime name: runsc" there says nothing about the system daemon; check
+   with `sudo docker` or as `deploy`, as above.
 
 ### 2. Cloudflare
 
