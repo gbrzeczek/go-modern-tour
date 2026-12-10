@@ -840,7 +840,7 @@ store `progress`):
 - Size: first paint 18.8 KB (+0.8 KB).
 
 **Shortcut sheet and configurable keymaps** (`web/src/Shortcuts.tsx`,
-its own chunk, 2.4 KB; `keys.ts`):
+its own chunk, 1.6 KB; `keys.ts`; first paint 19.8 KB after it):
 - Opens on `?` outside the editor (inside, `?` is a character, and vim's
   search backward), the ⌨ button in the header, `:keys` in vim, or a key
   bound to "Keyboard shortcuts" (none by default). Escape or a click
@@ -865,6 +865,26 @@ its own chunk, 2.4 KB; `keys.ts`):
   added to Run; `Alt-→` moved from Next to Run with a note; `Ctrl-Enter`
   removed and no longer runs; `Alt-R` runs, also after reload; `:keys`
   opens it in vim; Restore defaults clears the stored entry.
+
+**Mobile layout** (≤ 760 px wide, `styles.css`):
+- **One pane at a time:** "Lesson | Code" tabs in the header (only on
+  pages with a program); the lesson pane is full height with the pager
+  and a "Code ›" button; the code pane is the editor, the toolbar and the
+  output (hidden while empty, at most 40% of the height). Run and Check
+  switch to the code pane; a new page opens on the lesson. Before, the
+  lesson was squeezed into 35% of the height above the editor.
+- **Header:** "☰" without its label, no brand or breadcrumb; the
+  shortcuts button, About, Vim and the color scheme move into a ⚙ menu.
+  The header used to overflow at 390 px (the page laid out 441 px wide).
+- Touch targets in the header, toolbar and pager are at least 38 px
+  high; `100dvh` so mobile browser bars don't hide the toolbar.
+- **No unasked focus on touch screens:** changing page focused the
+  editor, which opened the on-screen keyboard on every page; it now does
+  so only with a fine pointer (`(pointer: fine)`).
+- Wide screens are unchanged (side by side, settings inline).
+- Checked in Chromium emulating an iPhone 13 (390 × 844): no horizontal
+  scroll on lesson, code, menu, shortcut sheet and lesson tree; tabs,
+  Run → output, menu → shortcut sheet; editor not focused on page change.
 
 ## Budgets
 

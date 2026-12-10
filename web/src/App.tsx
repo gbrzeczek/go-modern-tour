@@ -48,6 +48,10 @@ const Shortcuts = lazy(() => import("./Shortcuts"));
 const editorChunk = import("./editor/editor");
 if (store.get("vim", false)) import("@replit/codemirror-vim");
 
+// Focusing the editor on a touch screen opens the on-screen keyboard: only
+// do it unasked with a mouse or trackpad.
+const finePointer = () => matchMedia("(pointer: fine)").matches;
+
 function initialPage(): PageRef {
   return parsePageHash(location.hash) ?? parsePageHash(store.get("page", "")) ?? pages[0];
 }
@@ -69,10 +73,14 @@ export function App() {
     return c && c.id === ref().chapter ? c.pages[ref().n - 1] : undefined;
   };
   const position = () => pageIndex(ref());
+  const hasCode = () => !about() && !!page()?.file;
   const pageKey = () => progressKey(ref().chapter, chapterEntry(ref().chapter)!.pages[ref().n - 1]);
 
   const [keys, setKeys] = createSignal(loadKeys());
   const [helpOpen, setHelpOpen] = createSignal(false);
+  const [menuOpen, setMenuOpen] = createSignal(false);
+  // Narrow screens: which pane shows (CSS ignores it on wide ones).
+  const [pane, setPane] = createSignal<"lesson" | "code">("lesson");
   const keyHint = (cmd: AppCommand) => (keys()[cmd].length ? ` (${keys()[cmd].map(display).join(", ")})` : "");
   const [online, setOnline] = createSignal(navigator.onLine);
   // A message at the foot of the window (offline ready, update available).
@@ -106,6 +114,7 @@ export function App() {
     const key = pageKey();
     if (!shownFile || (mode === "check" && !chk)) return;
     runAbort?.abort();
+    setPane("code"); // narrow screens: show the output
     const abort = (runAbort = new AbortController());
     setRunning(mode);
     setOutput([]);
@@ -239,7 +248,8 @@ export function App() {
       shownFile = p.file;
       if (p.file) {
         setEditorText(store.get(codeKey(p.file), p.code ?? ""));
-        if (!tocOpen()) editor?.focus();
+        if (!tocOpen() && finePointer()) editor?.focus();
+        setPane("lesson");
       }
     }
     // Last page of a chapter: fetch the next chapter ahead.
@@ -277,27 +287,43 @@ export function App() {
   return (
     <div class="app">
       <header>
-        <button class="toc-button" onClick={toggleToc} aria-expanded={tocOpen()} title="Lessons (:toc in vim)">
-          ☰ Lessons
+        <button class="toc-button" onClick={toggleToc} aria-expanded={tocOpen()} title="Lessons (:toc in vim)" aria-label="Lessons">
+          ☰<span class="wide-only"> Lessons</span>
         </button>
         <span class="brand">Go · Modernized Tour</span>
         <span class="crumb">{crumb()}</span>
+        {/* Narrow screens show one pane at a time. */}
+        <Show when={hasCode()}>
+          <div class="pane-tabs" role="tablist" aria-label="Show">
+            <button role="tab" aria-selected={pane() === "lesson"} onClick={() => setPane("lesson")}>
+              Lesson
+            </button>
+            <button role="tab" aria-selected={pane() === "code"} onClick={() => setPane("code")}>
+              Code
+            </button>
+          </div>
+        </Show>
         <span class="spacer" />
         <Show when={!online()}>
           <span class="offline" title="No network: lessons and the editor work from the cache; Run needs the playground">Offline</span>
         </Show>
-        <button class="keys-button" onClick={() => setHelpOpen(true)} title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">
-          ⌨
+        <button class="menu-button" aria-expanded={menuOpen()} aria-label="Settings" onClick={() => setMenuOpen((o) => !o)}>
+          ⚙
         </button>
-        <a class="about-link" href={ABOUT}>About</a>
-        <label>
-          <input type="checkbox" checked={vimOn()} onChange={(e) => setVimOn(e.currentTarget.checked)} /> Vim
-        </label>
-        <select value={theme()} onChange={(e) => setTheme(e.currentTarget.value)} aria-label="Color scheme">
-          <For each={Object.keys(palettes)}>{(name) => <option>{name}</option>}</For>
-        </select>
+        <div class="settings" classList={{ open: menuOpen() }} onClick={(e) => (e.target as Element).closest("a, button") && setMenuOpen(false)}>
+          <button class="keys-button" onClick={() => setHelpOpen(true)} title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">
+            ⌨<span class="narrow-only"> Keyboard shortcuts</span>
+          </button>
+          <a class="about-link" href={ABOUT}>About</a>
+          <label>
+            <input type="checkbox" checked={vimOn()} onChange={(e) => setVimOn(e.currentTarget.checked)} /> Vim
+          </label>
+          <select value={theme()} onChange={(e) => setTheme(e.currentTarget.value)} aria-label="Color scheme">
+            <For each={Object.keys(palettes)}>{(name) => <option>{name}</option>}</For>
+          </select>
+        </div>
       </header>
-      <main classList={{ "no-code": about() || (!!page() && !page()!.file) }}>
+      <main classList={{ "no-code": !hasCode(), "pane-code": hasCode() && pane() === "code" }}>
         <article onClick={onArticleClick}>
           <Show when={!about()} fallback={<About />}>
             <Show
@@ -327,6 +353,11 @@ export function App() {
               <span>
                 {position() + 1} / {pages.length}
               </span>
+              <Show when={hasCode()}>
+                <button class="narrow-only" onClick={() => setPane("code")}>
+                  Code ›
+                </button>
+              </Show>
               <button
                 disabled={position() >= pages.length - 1}
                 onClick={next}
