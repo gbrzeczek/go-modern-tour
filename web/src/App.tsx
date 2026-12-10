@@ -93,7 +93,8 @@ export function App() {
   const [draft, setDraft] = createSignal("");
   const [editorReady, setEditorReady] = createSignal(false);
   const editorText = () => (editor ? editor.text : draft());
-  const setEditorText = (t: string) => (editor ? editor.setText(t) : setDraft(t));
+  // keepHistory: the change can be undone (Reset); a page change can't.
+  const setEditorText = (t: string, keepHistory = false) => (editor ? editor.setText(t, keepHistory) : setDraft(t));
   let runAbort: AbortController | undefined;
   let shownFile: string | undefined; // the program in the editor
 
@@ -172,7 +173,7 @@ export function App() {
     const p = page();
     if (!p?.file) return;
     store.remove(codeKey(p.file));
-    setEditorText(p.code ?? "");
+    setEditorText(p.code ?? "", true);
   };
 
   const actions: Record<Exclude<AppCommand, LspCommand>, () => void> = {
@@ -200,10 +201,12 @@ export function App() {
     window.addEventListener("offline", onOnline);
     onCleanup(() => (window.removeEventListener("online", onOnline), window.removeEventListener("offline", onOnline)));
     editorChunk.then(({ TourEditor }) => {
-      const focused = document.activeElement === placeholderEl;
+      // Focus it as page changes do, unless the user is elsewhere already.
+      const active = document.activeElement;
+      const idle = !active || active === document.body || active === placeholderEl;
       editor = new TourEditor(editorEl, actions, { vim: vimOn(), theme: theme(), keys: keys(), doc: draft() });
       setEditorReady(true);
-      if (focused) editor.focus();
+      if (active === placeholderEl || (idle && hasCode() && !tocOpen() && finePointer())) editor.focus();
       import("./lsp/lsp").then(({ lspExtension }) => {
         const lsp = lspExtension();
         editor!.attachLSP(lsp.extension, lsp.actions);

@@ -724,7 +724,18 @@ through `Server.Handle`; check the response size and latency in WASM.
 - **Hover from the keyboard** (`lsp/hover.ts`): lsp-client's hover only
   answers the mouse, so the app command `hover` (`Alt-K`, rebindable; `K`
   in vim normal mode) asks for `textDocument/hover` at the cursor and shows
-  the same tooltip. Escape, an edit or a cursor move closes it.
+  the same tooltip, with the diagnostics under the cursor above the docs.
+  Escape, an edit or a cursor move closes it.
+- **Editor fixes** (after v1.1.0): the app's keys run from a keydown
+  handler ahead of vim (on macOS vim read Alt-K as `k`; raising the keymap
+  instead would put every keymap, Escape included, ahead of vim). Changing
+  page starts a fresh undo history (`setText`; Reset stays undoable), which
+  meant spelling out basicSetup with `history()` in a compartment. The
+  active line is highlighted only with nothing selected (its background
+  hid vim's visual selections), and the theme's selection colour beats
+  drawSelection's base theme. Mouse hovers close on Escape and keyboard
+  moves; yanks flash (`editor/extras.ts`); vim's command line follows the
+  theme; the editor takes focus on load as it does on page changes.
 - App shortcuts also work outside the editor (from the lesson text) for
   every command except format, rename and hover; `keys.ts` matches key presses
   the way CodeMirror names keys (`w3c-keyname`, now a direct dependency).

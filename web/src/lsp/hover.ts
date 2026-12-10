@@ -1,7 +1,10 @@
 // Hover from the keyboard: lsp-client's hoverTooltips() only answers the
 // mouse, so this asks the server for textDocument/hover at the cursor and
 // shows the answer in the same tooltip (same classes, so the same styles).
-// Bound to the app's "hover" command (Alt-K by default) and vim's K.
+// Diagnostics under the cursor come first, above the docs: on an error, the
+// error is what you want to read. Bound to the app's "hover" command (Alt-K
+// by default) and vim's K.
+import { forEachDiagnostic, type Diagnostic } from "@codemirror/lint";
 import { LSPPlugin } from "@codemirror/lsp-client";
 import { Prec, StateEffect, StateField, type Extension } from "@codemirror/state";
 import { EditorView, keymap, showTooltip, type Tooltip } from "@codemirror/view";
@@ -37,6 +40,31 @@ function render(plugin: LSPPlugin, value: lsp.Hover["contents"]): string {
   return plugin.docToHTML(value);
 }
 
+/** The diagnostics covering pos, most severe first. */
+function diagnosticsAt(view: EditorView, pos: number): Diagnostic[] {
+  const found: Diagnostic[] = [];
+  forEachDiagnostic(view.state, (d, from, to) => {
+    if (from <= pos && pos <= to) found.push(d);
+  });
+  const rank = { error: 0, warning: 1, info: 2, hint: 3 };
+  return found.sort((a, b) => rank[a.severity] - rank[b.severity]);
+}
+
+/** Diagnostics as the lint tooltip shows them (same classes and styles). */
+function renderDiagnostics(view: EditorView, diags: Diagnostic[]): HTMLElement {
+  const ul = document.createElement("ul");
+  ul.className = "cm-tooltip-lint";
+  for (const d of diags) {
+    const li = ul.appendChild(document.createElement("li"));
+    li.className = `cm-diagnostic cm-diagnostic-${d.severity}`;
+    const text = li.appendChild(document.createElement("span"));
+    text.className = "cm-diagnosticText";
+    if (d.renderMessage) text.appendChild(d.renderMessage(view));
+    else text.textContent = d.message;
+  }
+  return ul;
+}
+
 /** Shows the hover for the cursor. Returns false (key not handled) without the server. */
 export function showHover(view: EditorView): boolean {
   const plugin = LSPPlugin.get(view);
@@ -51,14 +79,21 @@ export function showHover(view: EditorView): boolean {
     })
     .then((result) => {
       // Dropped if the text or the cursor moved while the server answered.
-      if (!result || view.state.doc !== doc || view.state.selection.main.head !== pos) return;
+      if (view.state.doc !== doc || view.state.selection.main.head !== pos) return;
+      const diags = diagnosticsAt(view, pos);
+      if (!result && !diags.length) return;
       const tip: Tooltip = {
-        pos: result.range ? plugin.fromPosition(result.range.start, doc) : pos,
+        pos: result?.range && !diags.length ? plugin.fromPosition(result.range.start, doc) : pos,
         above: true,
         create() {
           const dom = document.createElement("div");
-          dom.className = "cm-lsp-hover-tooltip cm-lsp-documentation";
-          dom.innerHTML = render(plugin, result.contents);
+          dom.className = "cm-keyboard-hover";
+          if (diags.length) dom.appendChild(renderDiagnostics(view, diags));
+          if (result) {
+            const docs = dom.appendChild(document.createElement("div"));
+            docs.className = "cm-lsp-hover-tooltip cm-lsp-documentation";
+            docs.innerHTML = render(plugin, result.contents);
+          }
           return { dom };
         },
       };
