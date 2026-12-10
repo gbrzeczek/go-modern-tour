@@ -811,6 +811,34 @@ registered by `register.ts`):
   (checked in Chromium: `fmt.Pri` → Print's first paragraph; fmt,
   math/rand and builtin docs fetched right after the page opened).
 
+**Progress** (`web/src/progress.ts`, IndexedDB database `go-modern-tour`,
+store `progress`):
+- One record per page, `{visited, passed}` (first-time timestamps), keyed
+  by chapter and page **title** (`basics/Packages`), not number, so marks
+  stay on the right page if upstream renumbers a chapter.
+- Read into a Solid signal once at startup (about 100 small records);
+  marks update the signal at once and IndexedDB in the background, merging
+  with the stored record (earlier timestamps win), so a mark made before
+  the startup read finished can't erase a stored one. Without IndexedDB
+  (blocked storage) progress lasts for the session.
+- A page is visited when shown; an exercise is passed when its check
+  exits 0 with no build errors.
+- **Lesson tree:** a dot after visited pages, an "exercise" tag on
+  exercise pages (the Tour titles them "Exercise: ..."; the index has no
+  other marker and changing the converter's output for this wasn't worth
+  a content regeneration), "✓ passed" on passed ones, and "n / m" visited
+  per chapter (green when complete). The toolbar shows "✓ Passed" on an
+  exercise passed before.
+- **Decision: saved code stays in localStorage** (not migrated): it is
+  read synchronously when a page opens, so the editor never shows the
+  original program first and then swaps; it is small (93 programs of a few
+  KB at most). Progress has no such constraint and goes to IndexedDB, as
+  planned.
+- Checked in Chromium (production build, real playground): three pages
+  visited and the Stringers check passed (Tour solution) → marks in the
+  tree and "✓ Passed", kept across reload; the records in IndexedDB.
+- Size: first paint 18.6 KB (+0.6 KB).
+
 ## Budgets
 
 | Thing | Budget |

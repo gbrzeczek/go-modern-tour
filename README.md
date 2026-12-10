@@ -69,7 +69,8 @@ site is available" with a Reload button in open tabs.
 | | Reset the page's program | `:reset` |
 
 Pages have their own URL (`#/basics/3`); your edits to each program are kept
-in the browser (localStorage).
+in the browser (localStorage), and so is your progress (IndexedDB: pages
+visited and exercise checks passed, shown in the lesson list).
 
 ## Roadmap
 

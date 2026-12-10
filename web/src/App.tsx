@@ -4,6 +4,7 @@ import { Toc } from "./Toc";
 import type { TourEditor } from "./editor/editor";
 import { chromeVars, palettes } from "./editor/palettes";
 import { commandFor, loadKeys, type AppCommand } from "./keys";
+import { loadProgress, markPassed, markVisited, progress, progressKey } from "./progress";
 import { registerServiceWorker } from "./sw/register";
 import { runOnPlayground, splitImages, type RunEvent } from "./runner";
 
@@ -67,6 +68,7 @@ export function App() {
     return c && c.id === ref().chapter ? c.pages[ref().n - 1] : undefined;
   };
   const position = () => pageIndex(ref());
+  const pageKey = () => progressKey(ref().chapter, chapterEntry(ref().chapter)!.pages[ref().n - 1]);
 
   const [keys] = createSignal(loadKeys());
   const [online, setOnline] = createSignal(navigator.onLine);
@@ -98,6 +100,7 @@ export function App() {
   // second file whose init tests the program and exits 0 (pass) or 1.
   const execute = async (mode: "run" | "check") => {
     const chk = page()?.check;
+    const key = pageKey();
     if (!shownFile || (mode === "check" && !chk)) return;
     runAbort?.abort();
     const abort = (runAbort = new AbortController());
@@ -124,6 +127,7 @@ export function App() {
               ? { ok: true, text: "Check passed." }
               : { ok: false, text: `Check failed (exit status ${res.status}).` },
         );
+        if (!res.errors && res.status === 0) markPassed(key);
       }
     } catch (e) {
       if ((e as Error).name !== "AbortError") setErrors(String(e));
@@ -156,6 +160,7 @@ export function App() {
   const actions: Record<Exclude<AppCommand, "format" | "rename">, () => void> = { run, check, next, prev, reset, toc: toggleToc };
 
   onMount(() => {
+    loadProgress();
     registerServiceWorker({
       offlineReady: () => {
         setNotice({ text: "Ready to work offline." });
@@ -210,6 +215,7 @@ export function App() {
     const p = page();
     if (!p) return;
     store.set("page", pageHash(r));
+    if (!about()) markVisited(pageKey());
     document.title = about() ? "About · Go Modernized Tour" : `${p.title} · Go Modernized Tour`;
     if (p.file !== shownFile) {
       saveCode();
@@ -332,6 +338,9 @@ export function App() {
               </button>
             </Show>
             <button onClick={reset}>Reset</button>
+            <Show when={page()?.check && progress()[pageKey()]?.passed}>
+              <span class="passed-note" title="You passed this exercise's check before">✓ Passed</span>
+            </Show>
           </div>
           <pre class="output" aria-live="polite">
             <Show when={verdict()}>

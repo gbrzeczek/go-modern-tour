@@ -76,3 +76,10 @@ article nav.pager { display: flex; align-items: center; gap: 12px; margin-top: 2
 .offline { color: var(--error); border: 1px solid var(--error); border-radius: 6px; padding: 0 8px; font-size: .85em; }
 .cm-completionInfo.cm-completionInfo { padding: 4px 10px; }
 .cm-completionInfo .cm-lsp-documentation { font-family: system-ui, sans-serif; max-height: 40vh; }
+/* Progress marks in the lesson tree */
+.toc li::after { margin-left: 6px; font-size: .75em; }
+.toc li.seen::after { content: "●"; color: var(--muted); }
+.toc li.exercise::after { content: "exercise"; color: var(--accent); border: 1px solid var(--accent); border-radius: 4px; padding: 0 4px; }
+.toc li.passed::after { content: "✓ passed"; color: #9ece6a; font-weight: 600; font-size: .8em; }
+.toc summary small.complete { color: #9ece6a; }
+.passed-note { align-self: center; color: #9ece6a; font-size: .9em; }
