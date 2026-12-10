@@ -160,4 +160,6 @@ var checks = map[string]string{
 	"methods/exercise-reader.go":                      "reader",
 	"methods/exercise-images.go":                      "images",
 	"concurrency/exercise-equivalent-binary-trees.go": "trees",
+	"methods/exercise-stringer.go":                    "stringers",
+	"methods/exercise-rot-reader.go":                  "rot13",
 }

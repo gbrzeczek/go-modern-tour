@@ -79,13 +79,59 @@ func Same(t1, t2 *tree.Tree) bool { return t1 == t2 }`,
 	},
 }
 
+func init() {
+	wrongSolutions["stringers"] = []string{
+		`func (ip IPAddr) String() string { return fmt.Sprintf("%d,%d,%d,%d", ip[0], ip[1], ip[2], ip[3]) }`,
+		`func (ip IPAddr) String() string { return fmt.Sprintf("%x.%x.%x.%x", ip[0], ip[1], ip[2], ip[3]) }`,
+		`func (ip IPAddr) String() string { return fmt.Sprintf("%d.%d.%d", ip[0], ip[1], ip[2]) }`,
+	}
+	wrongSolutions["rot13"] = []string{
+		// Lower case only.
+		`func (r rot13Reader) Read(p []byte) (int, error) {
+	n, err := r.r.Read(p)
+	for i := range p[:n] {
+		if 'a' <= p[i] && p[i] <= 'z' {
+			p[i] = (p[i]-'a'+13)%26 + 'a'
+		}
+	}
+	return n, err
+}`,
+		// Drops the bytes that come with an error.
+		`func (r *rot13Reader) Read(p []byte) (int, error) {
+	n, err := r.r.Read(p)
+	if err != nil {
+		return 0, err
+	}
+	for i := range p[:n] {
+		switch c := p[i]; {
+		case 'a' <= c && c <= 'z':
+			p[i] = (c-'a'+13)%26 + 'a'
+		case 'A' <= c && c <= 'Z':
+			p[i] = (c-'A'+13)%26 + 'A'
+		}
+	}
+	return n, nil
+}`,
+		// Rotates by 1 (shifts every byte, digits too).
+		`func (r rot13Reader) Read(p []byte) (int, error) {
+	n, err := r.r.Read(p)
+	for i := range p[:n] {
+		p[i]++
+	}
+	return n, err
+}`,
+	}
+}
+
 // wrongPreludes are the declarations around each wrong solution.
 var wrongPreludes = map[string]string{
-	"slices": "package main\n\nimport \"golang.org/x/tour/pic\"\n\n%s\n\nfunc main() { pic.Show(Pic) }\n",
-	"maps":   "package main\n\nimport \"strings\"\n\nvar _ = strings.Fields\n\n%s\n\nfunc main() {}\n",
-	"reader": "package main\n\nimport \"io\"\n\nvar _ = io.EOF\n\ntype MyReader struct{}\n\n%s\n\nfunc main() {}\n",
-	"images": "package main\n\nimport (\n\t\"image\"\n\t\"image/color\"\n\n\t\"golang.org/x/tour/pic\"\n)\n\ntype Image struct{}\n\n%s\n",
-	"trees":  "package main\n\nimport \"golang.org/x/tour/tree\"\n\n%s\n\nfunc main() {}\n",
+	"slices":    "package main\n\nimport \"golang.org/x/tour/pic\"\n\n%s\n\nfunc main() { pic.Show(Pic) }\n",
+	"maps":      "package main\n\nimport \"strings\"\n\nvar _ = strings.Fields\n\n%s\n\nfunc main() {}\n",
+	"reader":    "package main\n\nimport \"io\"\n\nvar _ = io.EOF\n\ntype MyReader struct{}\n\n%s\n\nfunc main() {}\n",
+	"images":    "package main\n\nimport (\n\t\"image\"\n\t\"image/color\"\n\n\t\"golang.org/x/tour/pic\"\n)\n\ntype Image struct{}\n\n%s\n",
+	"stringers": "package main\n\nimport \"fmt\"\n\ntype IPAddr [4]byte\n\n%s\n\nfunc main() {}\n",
+	"rot13":     "package main\n\nimport \"io\"\n\ntype rot13Reader struct {\n\tr io.Reader\n}\n\n%s\n\nfunc main() {}\n",
+	"trees":     "package main\n\nimport \"golang.org/x/tour/tree\"\n\n%s\n\nfunc main() {}\n",
 }
 
 // runWithCheck builds and runs prog with the check file next to it, as

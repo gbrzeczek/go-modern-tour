@@ -74,7 +74,7 @@ See [docs/PLAN.md](docs/PLAN.md) for the full implementation plan. In short:
 3. **Completion test harness** (done): generated mid-edit cases, gopls as the reference.
 4. **Completion** (done): scope-aware, expected-type ranking, mid-edit recovery, deep completion, call snippets, keywords; at or above gopls on the harness.
 5. **Signature help, auto-import, hover docs, rename** (done): signature help on `(` and `,`; members of packages not imported yet, with the import added (and an "Add import" quick fix); hover with standard-library docs loaded per package; rename that refuses shadowing, collisions and broken interfaces.
-6. **Content pipeline** (done): the BSD-licensed Tour of Go converted at build time (`make content`), lesson tree with chapters, attribution page, exercise checks for Slices, Maps, Readers, Images and Equivalent Binary Trees.
+6. **Content pipeline** (done): the BSD-licensed Tour of Go converted at build time (`make content`), lesson tree with chapters, attribution page, exercise checks for Slices, Maps, Stringers, Readers, rot13Reader, Images and Equivalent Binary Trees.
 7. **Offline and polish**: service worker, Yaegi fallback, IndexedDB progress.
 
 Contributors and coding agents: see [AGENTS.md](AGENTS.md).

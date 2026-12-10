@@ -72,11 +72,13 @@ type Check struct {
 // checkSolutions names the Tour solution (solutions/<file>) each check is
 // tested against.
 var checkSolutions = map[string]string{
-	"slices": "slices.go",
-	"maps":   "maps.go",
-	"reader": "readers.go",
-	"images": "image.go",
-	"trees":  "binarytrees.go",
+	"slices":    "slices.go",
+	"maps":      "maps.go",
+	"reader":    "readers.go",
+	"images":    "image.go",
+	"trees":     "binarytrees.go",
+	"stringers": "stringers.go",
+	"rot13":     "rot13.go",
 }
 
 // Output paths, relative to the repository root. Convert owns the
