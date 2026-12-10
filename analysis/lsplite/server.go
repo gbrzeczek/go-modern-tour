@@ -96,6 +96,7 @@ func (s *Server) Handle(msg string) string {
 				"documentFormattingProvider": true,
 				"codeActionProvider":         map[string]any{"codeActionKinds": []string{"quickfix"}},
 				"completionProvider":         map[string]any{"triggerCharacters": []string{"."}},
+				"signatureHelpProvider":      map[string]any{"triggerCharacters": []string{"(", ","}},
 				"positionEncoding":           "utf-16",
 			},
 			"serverInfo": map[string]any{"name": "lsplite", "version": "0.0.1"},
@@ -156,6 +157,13 @@ func (s *Server) Handle(msg string) string {
 		}
 		json.Unmarshal(req.Params, &p)
 		return s.reply(req.ID, s.complete(p.TextDocument.URI, p.Position), nil)
+	case "textDocument/signatureHelp":
+		var p struct {
+			TextDocument textDocumentItem `json:"textDocument"`
+			Position     Position         `json:"position"`
+		}
+		json.Unmarshal(req.Params, &p)
+		return s.reply(req.ID, s.signatureHelp(p.TextDocument.URI, p.Position), nil)
 	case "textDocument/formatting":
 		var p struct {
 			TextDocument textDocumentItem `json:"textDocument"`

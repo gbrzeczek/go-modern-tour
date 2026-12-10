@@ -2,7 +2,7 @@
 
 An interactive Go tutorial in the spirit of *A Tour of Go*, with a real editor:
 syntax highlighting, language-server features (diagnostics, formatting,
-completion, and soon hover, rename, auto-import), vim mode, keyboard shortcuts and
+completion, signature help, and soon hover, rename, auto-import), vim mode, keyboard shortcuts and
 color schemes. Language intelligence runs **entirely in the browser**, as Go
 compiled to WebAssembly.
 
@@ -65,7 +65,7 @@ See [docs/PLAN.md](docs/PLAN.md) for the full implementation plan. In short:
 2. **Type checking** (done): stdlib + `x/tour` type data, compiler-identical errors, remove-unused-import fix.
 3. **Completion test harness** (done): generated mid-edit cases, gopls as the reference.
 4. **Completion** (done): scope-aware, expected-type ranking, mid-edit recovery, deep completion, call snippets, keywords; at or above gopls on the harness.
-5. **Hover docs, auto-import, rename, signature help.**
+5. **Signature help, auto-import, hover docs, rename** (in progress: signature help done).
 6. **Content pipeline** for the BSD-licensed Tour of Go lessons.
 7. **Offline and polish**: service worker, Yaegi fallback, IndexedDB progress.
 

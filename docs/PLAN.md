@@ -270,17 +270,45 @@ What landed (`lsplite/complete.go`, `textDocument/completion`):
   case that needs them shows up. In the editor, lang-go's own keyword
   snippets can appear next to our keyword items.
 
-### Phase 5: Hover, auto-import, rename, signature help
-- **Hover** (3–5 days): build-time `go/doc` index keyed by
-  `golang.org/x/tools/go/types/objectpath`; signature via `types.ObjectString`;
-  docs for the user's own code from the syntax tree; render doc links.
+### Phase 5: Signature help, auto-import, hover, rename (in progress)
+Plan:
+- **Signature help**: from the enclosing call and its `types.Signature`.
 - **Auto-import** (2–4 days): build-time index of exported standard library
   symbols; completion items carry an edit that adds the import; rank
   ambiguous names (`rand`: math/rand vs crypto/rand) by how common they are.
+- **Hover** (3–5 days): build-time `go/doc` index keyed by
+  `golang.org/x/tools/go/types/objectpath`; signature via `types.ObjectString`;
+  docs for the user's own code from the syntax tree; render doc links.
 - **Rename** (about 1 week): collect identifiers via `Info.Defs`/`Info.Uses`;
   check conflicts: names hiding or hidden in scope, field/method collisions,
   interface satisfaction, embedded fields.
-- **Signature help**: from the enclosing call and its `types.Signature`.
+
+**Editor check first** (production build, headless Chromium): completion
+items, call snippets (`fmt.Pri` → `fmt.Print(▮)`), deep items (`Na` →
+`t.Name`) and lang-go's snippets (`forloop`, `forrange`) all worked. One
+problem: lang-go's names from the syntax tree showed next to ours (`greet`
+twice, one without a type). `web/src/lsp/completion.ts` now replaces
+lsp-client's and lang-go's completion sources: the server's items, or
+lang-go's names and keywords only while the server has none (before the
+type data arrives), plus lang-go's snippets. It also applies
+`additionalTextEdits` of snippet items, which lsp-client drops.
+
+What landed:
+- **Signature help** (`lsplite/signature.go`, `textDocument/signatureHelp`,
+  triggers `(` and `,`): the innermost call whose parentheses hold the
+  cursor (not across a function literal's body), its signature formatted
+  like gopls (`Printf(format string, a ...any) (n int, err error)`), the
+  parameters as UTF-16 offset pairs into the label, and the active
+  parameter by argument index (variadic: the last parameter stays active;
+  past the end of a non-variadic call none is). Generic calls show the
+  instantiated signature, or the type parameters while the arguments
+  don't determine them yet. Builtins use the signatures of the `builtin`
+  package's documentation. Unfinished lines (`fmt.Printf("%d", ▮` with
+  nothing after) go through `repairLine`. Conversions get nothing. The
+  editor also asks for it after accepting a call snippet, since no `(` was
+  typed. WASM: 5.8 ms per didChange + signatureHelp on an unfinished line
+  of a Tour-sized program (two checks: the broken text, then the repaired
+  one).
 
 ### Phase 6: Content pipeline
 Convert the Tour `.article` / present files into lesson JSON at build time;

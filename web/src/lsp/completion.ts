@@ -1,4 +1,4 @@
-import { LSPPlugin } from "@codemirror/lsp-client";
+import { LSPPlugin, showSignatureHelp } from "@codemirror/lsp-client";
 import {
   autocompletion,
   completeFromList,
@@ -62,8 +62,12 @@ function apply(text: string, isSnippet: boolean, edits: LspTextEdit[]) {
       from = changes.mapPos(from, 1);
       to = changes.mapPos(to, 1);
     }
-    if (isSnippet) snippet(toSnippet(text))(view, c, from, to);
-    else view.dispatch({ changes: { from, to, insert: text }, selection: { anchor: from + text.length }, userEvent: "input.complete" });
+    if (isSnippet) {
+      snippet(toSnippet(text))(view, c, from, to);
+      // A call snippet puts the cursor between the parentheses, but nothing
+      // was typed there: ask for the signature as "(" would.
+      if (text.endsWith("(${1:})")) showSignatureHelp(view);
+    } else view.dispatch({ changes: { from, to, insert: text }, selection: { anchor: from + text.length }, userEvent: "input.complete" });
   };
 }
 
