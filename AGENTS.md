@@ -20,7 +20,7 @@ starting a feature, and update it when a phase lands or a decision changes.
 ```bash
 make setup   # npm ci + build the WASM
 make dev     # dev server on :5173 (rebuilds WASM first)
-make test    # go vet, go test, wasm vet, TS typecheck — run before every commit
+make test    # builds the WASM, then go vet, go test, wasm vet, TS typecheck — run before every commit
 make build   # production bundle
 make wasm    # after any change under analysis/ (also regenerates typedata.bin)
 ```

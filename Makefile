@@ -19,7 +19,7 @@ dev: wasm ## run the dev server (http://localhost:5173)
 build: wasm ## production build into web/dist
 	cd web && npm run build
 
-test: ## Go unit tests + TS typecheck
+test: wasm ## Go unit tests + TS typecheck (wasm first: the worker imports its outputs)
 	cd analysis && go vet ./... && go test ./...
 	cd analysis && GOOS=js GOARCH=wasm go vet ./cmd/analysis
 	cd web && npm run typecheck
