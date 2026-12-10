@@ -454,9 +454,9 @@ What landed:
   4; vite's own gzip reports 2.35 MB): +89 KB in all, of which signature
   help, auto-import and hover (go/doc/comment, objectpath) 60 KB and
   rename 29 KB. 190 KB left in the budget.
-- **Left open**: completion items carry no documentation (lsp-client would
-  show `documentation`, but sending it with every item is wasteful and it
-  has no `completionItem/resolve`); unimported completion doesn't offer
+- **Left open**: completion items carry no documentation (moved to phase
+  7; lsp-client would show `documentation`, but sending it with every item
+  is wasteful and it has no `completionItem/resolve`); unimported completion doesn't offer
   deep items or `pkg.Name` without the `pkg.` typed (gopls doesn't
   either); rename is single-file, like everything in lsplite; gopls's
   `unimported-pkg` answers vary by run, so that kind is not
@@ -471,6 +471,12 @@ attribution page; lesson tree with chapters; optional exercise checking
 Service worker; Yaegi WASM runner as fallback; progress in IndexedDB;
 shortcut cheat sheet (`?`); configurable keymaps; mobile layout;
 code splitting (main bundle is currently 216 KB compressed).
+
+Completion documentation (moved from phase 5): attach `documentation`
+(Markdown, as hover renders it) to the first ~10 completion items, only for
+packages whose doc file is already loaded, so responses stay small and no
+fetch is triggered (lsp-client has no `completionItem/resolve`). Test
+through `Server.Handle`; check the response size and latency in WASM.
 
 ## Budgets
 
