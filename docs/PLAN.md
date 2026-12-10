@@ -470,10 +470,15 @@ checking (`pic`, `wc`, `tree`, `reader`).
 **Converter** (`analysis/cmd/gencontent`, logic in `internal/gencontent`;
 `make content`):
 - **Source:** `golang.org/x/website@v0.0.0-20261209181913-f9a3e6f09829`,
-  `_content/tour` (pinned in `gencontent.Version`). It is fetched with
-  `go mod download` (module proxy, verified against the checksum database),
-  outside our module: x/website's go.mod needs Go 1.26 and would pull its
-  newer x/tools into ours, so it can't be a requirement.
+  `_content/tour` (pinned in `gencontent.Version` with its checksum-database
+  hash `gencontent.Sum`). It can't be a requirement of our module: its
+  go.mod needs Go 1.26 (and would pull its newer x/tools into ours). For
+  the same reason `go mod download` refuses it under `GOTOOLCHAIN=local`
+  (as in CI) and otherwise downloads a Go 1.26 toolchain just to fetch a
+  zip. So the converter uses the module cache if the module is there, and
+  otherwise fetches the zip from `$GOPROXY` itself, checks it against
+  `Sum` (x/mod `dirhash`) and keeps only `LICENSE` and `_content/tour`
+  in the user cache directory.
 - **Parsing** uses `golang.org/x/tools/present`, the parser the hosted Tour
   uses (`x/website/internal/tour`), with its playground preparation
   (`#appengine:` lines kept, the local-install line after them dropped).
