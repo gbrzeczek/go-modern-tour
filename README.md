@@ -22,11 +22,12 @@ compiled to WebAssembly.
 | Path | What |
 |---|---|
 | `analysis/lsplite` | The language server (pure Go, unit-tested natively) |
-| `analysis/cmd/analysis` | WASM entry point exposing `lspliteSend` / `lspliteOnNotify` |
+| `analysis/cmd/analysis` | WASM entry point exposing `lspliteSend` / `lspliteSetTypeData` / `lspliteOnNotify` |
+| `analysis/cmd/gendata` | Generates the type data (stdlib + `x/tour` export data) loaded next to the WASM |
 | `web/src/lsp` | Worker that hosts the WASM + postMessage transport for the LSP client |
 | `web/src/editor` | CodeMirror setup, keymaps, vim ex commands, themes |
 | `web/src/runner.ts` | Runs code on the Go Playground backend |
-| `web/src/content` | Lessons (placeholders for now) |
+| `web/src/content` | Lessons (placeholders for now); lesson programs in `code/*.go` |
 
 ## Development
 
@@ -59,7 +60,7 @@ proxy at the same path.
 See [docs/PLAN.md](docs/PLAN.md) for the full implementation plan. In short:
 
 1. **Editor MVP** (done): highlighting, vim, themes, shortcuts, syntax diagnostics, gofmt, run.
-2. **Type checking** with bundled stdlib + `x/tour` type data.
+2. **Type checking** (done): stdlib + `x/tour` type data, compiler-identical errors, remove-unused-import fix.
 3. **Completion test harness**, with gopls as the reference.
 4. **Completion**: scope-aware, expected-type ranking, mid-edit recovery.
 5. **Hover docs, auto-import, rename, signature help.**

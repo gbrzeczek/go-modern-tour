@@ -7,7 +7,10 @@ starting a feature, and update it when a phase lands or a decision changes.
 ## Layout
 
 - `analysis/`: Go module. `lsplite/` is the language server (pure Go, tested
-  natively); `cmd/analysis/` is the WASM entry point (`js && wasm` build tag).
+  natively); `cmd/analysis/` is the WASM entry point (`js && wasm` build tag);
+  `typedata/` is the type-data archive format; `cmd/gendata/` +
+  `internal/gendata/` generate it (the importable package list is
+  `gendata.Packages`).
 - `web/`: Vite + SolidJS 1.x + CodeMirror 6. `src/lsp/` (worker + transport),
   `src/editor/` (editor setup, keymaps, themes), `src/runner.ts`, `src/content/`.
 - `docs/`: plan and design notes.
@@ -19,7 +22,16 @@ make setup   # npm ci + build the WASM
 make dev     # dev server on :5173 (rebuilds WASM first)
 make test    # go vet, go test, wasm vet, TS typecheck — run before every commit
 make build   # production bundle
-make wasm    # after any change under analysis/
+make wasm    # after any change under analysis/ (also regenerates typedata.bin)
+```
+
+Optional checks:
+
+```bash
+# Every real Tour program vs the compiler (needs the x/website sources):
+TOUR_DIR=$(go env GOMODCACHE)/golang.org/x/website@<version>/_content/tour go test ./lsplite -run TourCorpus
+# Check latency in WASM (env -i: wasm_exec rejects a large environment):
+env -i PATH="$PATH" HOME="$HOME" GOOS=js GOARCH=wasm go test -exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec" -run '^$' -bench . ./lsplite
 ```
 
 ## Rules
@@ -28,13 +40,21 @@ make wasm    # after any change under analysis/
   lsplite feature; test the server through `Server.Handle` with JSON-RPC strings.
 - The server speaks plain LSP JSON-RPC strings. Keep it transport-agnostic:
   nothing in `lsplite` may import `syscall/js`.
+- Diagnostics must match the compiler. Add a broken program to
+  `brokenPrograms` in `lsplite/check_test.go` for every new error case; the
+  test compares against `go build`. Lesson programs live in
+  `web/src/content/code/*.go` and must check clean.
+- Quick fixes travel in `Diagnostic.data.fixes` (see `web/src/lsp/diagnostics.ts`);
+  also serve them from `textDocument/codeAction`.
 - LSP positions are UTF-16. Always convert with `lsplite.OffsetOf` /
   `PositionOf`, never raw byte columns.
 - Keep data (type data, symbol and doc indexes) out of the core WASM; load it
   lazily. Watch the size budgets in `docs/PLAN.md` and report bundle-size
   changes in PR descriptions.
 - Highlighting and vim must never wait for the worker.
-- `web/src/lsp/analysis.wasm` and `wasm_exec.js` are build outputs (gitignored).
+- `web/src/lsp/analysis.wasm`, `typedata.bin` and `wasm_exec.js` are build
+  outputs (gitignored). `golang.org/x/tour` stays in go.mod through
+  `internal/gendata/tourdeps.go`, which has a build tag that is never set.
 - Solid stays on 1.x until vite-plugin-solid supports Solid 2.
 - Code copied from gopls / x/tools (BSD-3) keeps its license header and is
   noted in the README. Tour of Go content keeps its BSD attribution. Use our

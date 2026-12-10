@@ -1,10 +1,12 @@
 //go:build js && wasm
 
 // Command analysis is the WebAssembly entry point for the in-browser language
-// server. It exposes two JS globals for the worker glue:
+// server. It exposes JS globals for the worker glue:
 //
-//	lspliteSend(msg string) string  — handle a client message, return the reply ("" for notifications)
-//	lspliteOnNotify = fn(msg)       — set by JS; receives server-initiated messages
+//	lspliteSend(msg string) string    — handle a client message, return the reply ("" for notifications)
+//	lspliteSetTypeData(u8 Uint8Array) — install the type-data archive; returns an error string or ""
+//	lspliteOnNotify = fn(msg)         — set by JS; receives server-initiated messages
+//	lspliteReady()                    — called by Go once the globals above exist
 package main
 
 import (
@@ -21,6 +23,14 @@ func main() {
 	})
 	js.Global().Set("lspliteSend", js.FuncOf(func(_ js.Value, args []js.Value) any {
 		return srv.Handle(args[0].String())
+	}))
+	js.Global().Set("lspliteSetTypeData", js.FuncOf(func(_ js.Value, args []js.Value) any {
+		data := make([]byte, args[0].Get("length").Int())
+		js.CopyBytesToGo(data, args[0])
+		if err := srv.SetTypeData(data); err != nil {
+			return err.Error()
+		}
+		return ""
 	}))
 	js.Global().Call("lspliteReady")
 	select {} // keep the Go runtime alive

@@ -2,11 +2,13 @@
 // JSON-RPC strings in both directions.
 import "./wasm_exec.js"; // copied from $(go env GOROOT)/lib/wasm by `make wasm`
 import wasmURL from "./analysis.wasm?url";
+import typeDataURL from "./typedata.bin?url"; // written by `make wasm` (analysis/cmd/gendata)
 
 declare const Go: new () => { importObject: WebAssembly.Imports; run(i: WebAssembly.Instance): Promise<void> };
 type G = typeof globalThis & {
   lspliteSend?: (msg: string) => string;
   lspliteOnNotify?: (msg: string) => void;
+  lspliteSetTypeData?: (data: Uint8Array) => string;
   lspliteReady?: () => void;
 };
 const g = globalThis as G;
@@ -20,9 +22,22 @@ function handle(msg: string) {
 }
 
 g.lspliteOnNotify = (msg) => postMessage(msg);
+// Type data is fetched alongside the WASM but never blocks it: until it
+// arrives the server checks syntax only, then re-checks open documents.
+const typeData = fetch(typeDataURL).then((r) => {
+  if (!r.ok) throw new Error(`type data: HTTP ${r.status}`);
+  return r.arrayBuffer();
+});
+
 g.lspliteReady = () => {
   ready = true;
   for (const m of pending.splice(0)) handle(m);
+  typeData
+    .then((buf) => {
+      const err = g.lspliteSetTypeData!(new Uint8Array(buf));
+      if (err) throw new Error(err);
+    })
+    .catch((e) => console.error("lsplite: type checking disabled:", e));
 };
 
 onmessage = (e: MessageEvent<string>) => (ready ? handle(e.data) : pending.push(e.data));

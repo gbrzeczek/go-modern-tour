@@ -6,21 +6,41 @@ package lsplite
 import (
 	"encoding/json"
 	"go/format"
-	"go/parser"
-	"go/scanner"
-	"go/token"
-	"unicode/utf8"
+	"go/types"
 )
 
 // Server holds the open documents. It is not safe for concurrent use; the
 // worker processes one message at a time.
 type Server struct {
-	docs   map[string]string
-	notify func(msg string) // server -> client messages
+	docs     map[string]string
+	analyses map[string]*Analysis // latest check of each open document
+	imp      *Importer            // nil until type data is loaded
+	notify   func(msg string)     // server -> client messages
 }
 
 func New(notify func(msg string)) *Server {
-	return &Server{docs: map[string]string{}, notify: notify}
+	return &Server{docs: map[string]string{}, analyses: map[string]*Analysis{}, notify: notify}
+}
+
+// SetTypeData installs the type-data archive (see package typedata) and
+// re-checks open documents. Until it is called only syntax is checked.
+func (s *Server) SetTypeData(archive []byte) error {
+	imp, err := NewImporter(archive)
+	if err != nil {
+		return err
+	}
+	s.imp = imp
+	for uri := range s.docs {
+		s.publishDiagnostics(uri)
+	}
+	return nil
+}
+
+func (s *Server) importer() types.Importer {
+	if s.imp == nil {
+		return nil
+	}
+	return s.imp
 }
 
 type request struct {
@@ -60,6 +80,7 @@ func (s *Server) Handle(msg string) string {
 			"capabilities": map[string]any{
 				"textDocumentSync":           1, // full document sync
 				"documentFormattingProvider": true,
+				"codeActionProvider":         map[string]any{"codeActionKinds": []string{"quickfix"}},
 				"positionEncoding":           "utf-16",
 			},
 			"serverInfo": map[string]any{"name": "lsplite", "version": "0.0.1"},
@@ -104,7 +125,15 @@ func (s *Server) Handle(msg string) string {
 		}
 		json.Unmarshal(req.Params, &p)
 		delete(s.docs, p.TextDocument.URI)
+		delete(s.analyses, p.TextDocument.URI)
 		return ""
+	case "textDocument/codeAction":
+		var p struct {
+			TextDocument textDocumentItem `json:"textDocument"`
+			Range        Range            `json:"range"`
+		}
+		json.Unmarshal(req.Params, &p)
+		return s.reply(req.ID, s.codeActions(p.TextDocument.URI, p.Range), nil)
 	case "textDocument/formatting":
 		var p struct {
 			TextDocument textDocumentItem `json:"textDocument"`
@@ -140,38 +169,47 @@ type Diagnostic struct {
 	Severity int    `json:"severity"`
 	Source   string `json:"source"`
 	Message  string `json:"message"`
+	Data     any    `json:"data,omitempty"`
 }
 
-// Diagnose returns syntax errors for src. Type errors come next, once stdlib
-// export data is bundled (see README roadmap).
-func Diagnose(src string) []Diagnostic {
-	diags := []Diagnostic{}
-	fset := token.NewFileSet()
-	_, err := parser.ParseFile(fset, "main.go", src, parser.AllErrors|parser.SkipObjectResolution)
-	if list, ok := err.(scanner.ErrorList); ok {
-		for _, e := range list {
-			start, end := e.Pos.Offset, e.Pos.Offset
-			// Underline one character where possible so the error is visible.
-			if end < len(src) && src[end] != '\n' {
-				_, size := utf8.DecodeRuneInString(src[end:])
-				end += size
-			}
-			diags = append(diags, Diagnostic{
-				Range:    Range{Start: PositionOf(src, start), End: PositionOf(src, end)},
-				Severity: 1,
-				Source:   "syntax",
-				Message:  e.Msg,
-			})
-		}
-	}
-	return diags
-}
+// Diagnose returns syntax errors for src (no type checking).
+func Diagnose(src string) []Diagnostic { return Check(src, nil).Diagnostics }
 
 func (s *Server) publishDiagnostics(uri string) {
+	a := Check(s.docs[uri], s.importer())
+	s.analyses[uri] = a
 	b, _ := json.Marshal(map[string]any{
 		"jsonrpc": "2.0",
 		"method":  "textDocument/publishDiagnostics",
-		"params":  map[string]any{"uri": uri, "diagnostics": Diagnose(s.docs[uri])},
+		"params":  map[string]any{"uri": uri, "diagnostics": a.Diagnostics},
 	})
 	s.notify(string(b))
+}
+
+// codeActions returns the quick fixes of diagnostics that overlap r.
+func (s *Server) codeActions(uri string, r Range) []any {
+	actions := []any{}
+	a := s.analyses[uri]
+	if a == nil {
+		return actions
+	}
+	for _, d := range a.Diagnostics {
+		data, ok := d.Data.(*diagnosticData)
+		if !ok || before(d.Range.End, r.Start) || before(r.End, d.Range.Start) {
+			continue
+		}
+		for _, f := range data.Fixes {
+			actions = append(actions, map[string]any{
+				"title":       f.Title,
+				"kind":        "quickfix",
+				"diagnostics": []Diagnostic{d},
+				"edit":        map[string]any{"changes": map[string][]TextEdit{uri: f.Edits}},
+			})
+		}
+	}
+	return actions
+}
+
+func before(a, b Position) bool {
+	return a.Line < b.Line || a.Line == b.Line && a.Character < b.Character
 }

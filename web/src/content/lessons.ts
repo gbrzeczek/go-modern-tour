@@ -1,5 +1,11 @@
-// Placeholder lessons. The real content pipeline will convert the BSD-licensed
+// Placeholder lessons. Each lesson's program lives in code/<id>.go so the Go
+// tests can type-check it (analysis/lsplite/check_test.go).
+// The real content pipeline will convert the BSD-licensed
 // Tour of Go sources (golang.org/x/website/tour) at build time, with attribution.
+import helloCode from "./code/hello.go?raw";
+import loopsCode from "./code/loops.go?raw";
+import goroutinesCode from "./code/goroutines.go?raw";
+
 export interface Lesson {
   id: string;
   title: string;
@@ -19,54 +25,18 @@ export const lessons: Lesson[] = [
 <li>Toggle <b>Vim</b> in the toolbar, then try <code>:run</code>, <code>:format</code>, <code>:next</code></li>
 </ul>
 <p>Introduce a syntax error to see live diagnostics.</p>`,
-    code: `package main
-
-import "fmt"
-
-func main() {
-	fmt.Println("Hello, 世界")
-}
-`,
+    code: helloCode,
   },
   {
     id: "loops",
     title: "Loops",
     body: `<p>Go has only one looping construct, the <code>for</code> loop. Since Go 1.22 you can also range over an integer.</p>`,
-    code: `package main
-
-import "fmt"
-
-func main() {
-	sum := 0
-	for i := range 10 {
-		sum += i
-	}
-	fmt.Println(sum)
-}
-`,
+    code: loopsCode,
   },
   {
     id: "goroutines",
     title: "Goroutines",
     body: `<p>A goroutine is a lightweight thread managed by the Go runtime. Output timing is replayed from the playground.</p>`,
-    code: `package main
-
-import (
-	"fmt"
-	"time"
-)
-
-func say(s string) {
-	for range 3 {
-		time.Sleep(100 * time.Millisecond)
-		fmt.Println(s)
-	}
-}
-
-func main() {
-	go say("world")
-	say("hello")
-}
-`,
+    code: goroutinesCode,
   },
 ];

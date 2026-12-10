@@ -54,16 +54,41 @@ Design rules:
 Highlighting, vim + ex commands, themes, shortcuts, syntax diagnostics, gofmt,
 Run through the playground, per-lesson code saved in localStorage, CI.
 
-### Phase 2: Type checking
-- Build-time tool (`analysis/cmd/gendata`) that writes type data for the
-  standard library packages the Tour uses, plus `golang.org/x/tour/{pic,wc,tree,reader}`.
-  Must use the same Go toolchain as the WASM build.
-- An importer in lsplite that reads that data lazily.
-- `go/types` with an `Error` handler: report all type errors and keep partial
-  type information for files with errors.
-- Remove-unused-import quick fix (falls out of the type errors).
-- **Done when:** every placeholder and Tour lesson checks clean; deliberately
-  broken variants produce the same errors as `go vet`/`go build`.
+### Phase 2: Type checking (done)
+- `analysis/cmd/gendata` (logic in `internal/gendata`) loads the importable
+  packages with `go/packages` for linux/amd64 (the Playground's platform) and
+  writes each as self-contained `gcexportdata` into one archive
+  (`analysis/typedata`, written to `web/src/lsp/typedata.bin`). It covers the
+  stdlib packages the Tour uses, `golang.org/x/tour/{pic,wc,tree,reader}`, and
+  common extras (`slices`, `maps`, `encoding/json`, `net/http`, ...): 55
+  packages, 234 KB raw, 122 KB gzipped. It must use the same Go toolchain as
+  the WASM build, since the export format follows go/types.
+- The worker fetches the archive next to the WASM without blocking it. Until
+  it arrives only syntax is checked. `lsplite.Importer` decodes a package on
+  its first import, and all packages share one map so types keep one identity.
+- `lsplite.Check` runs `go/types` with an `Error` handler and keeps the partial
+  `types.Info` in `Analysis` for later features. As the compiler does, it
+  reports type errors only when there are no syntax errors. Ranges start at
+  the compiler's position and end at go/types' recorded span end, which is
+  read by reflection, as gopls does. Body-less functions are reported, which
+  go/types allows and the compiler doesn't.
+- The remove-unused-import quick fix travels in `Diagnostic.data`, and
+  `textDocument/codeAction` serves it too. On the client, a custom
+  `publishDiagnostics` handler (`web/src/lsp/diagnostics.ts`) turns it into a
+  lint action. `@codemirror/lsp-client` has no code-action UI.
+- **Verified:**
+  - The placeholder lessons and `testdata/valid` check clean.
+  - Broken programs match `go build` line, column and message. The exception
+    is two cases where go/types and types2 deliberately place the column
+    differently ("not enough arguments", constraint "does not satisfy"); we
+    keep the go/types position, as gopls does.
+  - All 106 programs of the real Tour (x/website `_content/tour`) match the
+    compiler exactly (opt-in `TestTourCorpus`, `TOUR_DIR=...`).
+- **Measured (WASM under Node):** 2.8 ms per re-check of a Tour-sized program,
+  20 ms for the first check with cold imports. The core WASM grew from 1.25 to
+  2.14 MB gzipped, because go/types is linked in.
+- **Not covered:** `go vet` analyzers (printf and similar). They could be added
+  later from x/tools/go/analysis if lessons need them.
 
 ### Phase 3: Completion test harness (before completion itself)
 - Corpus: every lesson program.
@@ -119,8 +144,8 @@ code splitting (main bundle is currently 216 KB compressed).
 | Thing | Budget |
 |---|---|
 | Main JS (compressed) | ≤ 150 KB for first paint; editor extras lazy |
-| Core analysis WASM (compressed) | ≤ 2.5 MB |
-| Diagnostics after a keystroke | ≤ 50 ms (debounced) |
+| Core analysis WASM (compressed) | ≤ 2.5 MB (2.14 MB after phase 2) |
+| Diagnostics after a keystroke | ≤ 50 ms (debounced; 2.8 ms after phase 2) |
 | Completion response | ≤ 30 ms p95 |
 | Editor usable while WASM loads | always: highlighting and vim never wait for the worker |
 
