@@ -63,6 +63,9 @@ export function Toc(props: { current?: PageRef; onClose: () => void }) {
             </section>
           )}
         </For>
+        <p class="toc-foot">
+          <a href="#/about" onClick={() => props.onClose()}>About this site and credits</a>
+        </p>
       </nav>
     </div>
   );

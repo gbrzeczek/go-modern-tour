@@ -1,4 +1,4 @@
-import { createEffect, createResource, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createResource, createSignal, For, lazy, onCleanup, onMount, Show } from "solid-js";
 import { chapterEntry, loadChapter, pageHash, pageIndex, pages, parsePageHash, partOf, type PageRef } from "./content/tour";
 import { Toc } from "./Toc";
 import { TourEditor } from "./editor/editor";
@@ -35,12 +35,16 @@ const store = {
 // survives pages being renumbered upstream.
 const codeKey = (file: string) => `code:${file}`;
 
+const ABOUT = "#/about";
+const About = lazy(() => import("./About"));
+
 function initialPage(): PageRef {
   return parsePageHash(location.hash) ?? parsePageHash(store.get("page", "")) ?? pages[0];
 }
 
 export function App() {
   const [ref, setRef] = createSignal<PageRef>(initialPage());
+  const [about, setAbout] = createSignal(location.hash === ABOUT);
   const [tocOpen, setTocOpen] = createSignal(false);
   const [vimOn, setVimOn] = createSignal(store.get("vim", false));
   const [theme, setTheme] = createSignal(store.get("theme", "Tokyo Night"));
@@ -65,8 +69,9 @@ export function App() {
   const goTo = (r: PageRef | undefined) => {
     if (r) location.hash = pageHash(r);
   };
-  const next = () => goTo(pages[position() + 1]);
-  const prev = () => goTo(pages[position() - 1]);
+  // From the about page, next/prev return to the lesson.
+  const next = () => goTo(about() ? ref() : pages[position() + 1]);
+  const prev = () => goTo(about() ? ref() : pages[position() - 1]);
   const toggleToc = () => setTocOpen((o) => !o);
 
   const run = async () => {
@@ -104,8 +109,10 @@ export function App() {
       vim: vimOn(),
       theme: theme(),
     });
-    if (location.hash !== pageHash(ref())) history.replaceState(null, "", pageHash(ref()));
+    if (!about() && location.hash !== pageHash(ref())) history.replaceState(null, "", pageHash(ref()));
     const onHash = () => {
+      setAbout(location.hash === ABOUT);
+      if (about()) return;
       const r = parsePageHash(location.hash);
       if (r) setRef(r);
       else history.replaceState(null, "", pageHash(ref()));
@@ -133,7 +140,7 @@ export function App() {
     const p = page();
     if (!p) return;
     store.set("page", pageHash(r));
-    document.title = `${p.title} · Go Modernized Tour`;
+    document.title = about() ? "About · Go Modernized Tour" : `${p.title} · Go Modernized Tour`;
     if (p.file !== shownFile) {
       saveCode();
       runAbort?.abort();
@@ -186,6 +193,7 @@ export function App() {
         <span class="brand">Go · Modernized Tour</span>
         <span class="crumb">{crumb()}</span>
         <span class="spacer" />
+        <a class="about-link" href={ABOUT}>About</a>
         <label>
           <input type="checkbox" checked={vimOn()} onChange={(e) => setVimOn(e.currentTarget.checked)} /> Vim
         </label>
@@ -193,43 +201,45 @@ export function App() {
           <For each={Object.keys(palettes)}>{(name) => <option>{name}</option>}</For>
         </select>
       </header>
-      <main classList={{ "no-code": !!page() && !page()!.file }}>
+      <main classList={{ "no-code": about() || (!!page() && !page()!.file) }}>
         <article onClick={onArticleClick}>
-          <Show
-            when={page()}
-            fallback={
-              <Show when={chapter.error} fallback={<p class="muted">Loading…</p>}>
-                <p>
-                  This chapter could not be loaded. <button onClick={() => refetch()}>Retry</button>
-                </p>
-              </Show>
-            }
-          >
-            {(p) => (
-              <>
-                <p class="page-of">
-                  {entry().title.replace(/\.$/, "")} · {ref().n} / {entry().pages.length}
-                </p>
-                <h1>{p().title}</h1>
-                <div class="lesson" innerHTML={p().html} />
-              </>
-            )}
-          </Show>
-          <nav class="pager">
-            <button disabled={position() <= 0} onClick={prev} title={neighbour(-1) ? `Previous: ${neighbour(-1)}` : undefined}>
-              ← Prev
-            </button>
-            <span>
-              {position() + 1} / {pages.length}
-            </span>
-            <button
-              disabled={position() >= pages.length - 1}
-              onClick={next}
-              title={neighbour(1) ? `Next: ${neighbour(1)}` : undefined}
+          <Show when={!about()} fallback={<About />}>
+            <Show
+              when={page()}
+              fallback={
+                <Show when={chapter.error} fallback={<p class="muted">Loading…</p>}>
+                  <p>
+                    This chapter could not be loaded. <button onClick={() => refetch()}>Retry</button>
+                  </p>
+                </Show>
+              }
             >
-              Next →
-            </button>
-          </nav>
+              {(p) => (
+                <>
+                  <p class="page-of">
+                    {entry().title.replace(/\.$/, "")} · {ref().n} / {entry().pages.length}
+                  </p>
+                  <h1>{p().title}</h1>
+                  <div class="lesson" innerHTML={p().html} />
+                </>
+              )}
+            </Show>
+            <nav class="pager">
+              <button disabled={position() <= 0} onClick={prev} title={neighbour(-1) ? `Previous: ${neighbour(-1)}` : undefined}>
+                ← Prev
+              </button>
+              <span>
+                {position() + 1} / {pages.length}
+              </span>
+              <button
+                disabled={position() >= pages.length - 1}
+                onClick={next}
+                title={neighbour(1) ? `Next: ${neighbour(1)}` : undefined}
+              >
+                Next →
+              </button>
+            </nav>
+          </Show>
         </article>
         <section class="work" aria-hidden={!page()?.file}>
           <div class="editor" ref={editorEl} />

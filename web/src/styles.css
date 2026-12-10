@@ -55,3 +55,9 @@ article nav.pager { display: flex; align-items: center; gap: 12px; margin-top: 2
 .toc a:hover { text-decoration: underline; }
 .toc a[aria-current=page] { font-weight: 600; color: var(--fg); }
 @media (max-width: 800px) { .crumb, .brand { display: none; } }
+/* About / attribution */
+.about-link { color: var(--fg); text-decoration: none; }
+.about-link:hover { color: var(--accent); }
+.about h2 { font-size: 1.15em; margin-top: 1.6em; }
+.about pre.license { white-space: pre-wrap; font-size: .85em; }
+.toc-foot { margin-top: 20px; border-top: 1px solid var(--border); padding-top: 12px; }

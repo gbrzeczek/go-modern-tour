@@ -580,6 +580,20 @@ checking (`pic`, `wc`, `tree`, `reader`).
   commit was 238 KB). Still above the 150 KB first-paint budget, as
   before this phase; splitting the editor out is phase 7's.
 
+**Attribution page** (`#/about`, `web/src/About.tsx`, its own chunk with
+the license text: 2.1 KB gzip; main JS +0.4 KB for the route and links): says plainly that this is an independent
+project, not the official *A Tour of Go* and not affiliated with or
+endorsed by Google or the Go project, and links the official tour; names
+the source (module, version, directory) and its BSD 3-Clause license
+(Copyright The Go Authors) with the full license text (x/website's
+`LICENSE`, copied by the converter); lists our changes (each override's
+reason from `index.json`, plus the general ones: links, layout, dropped
+`//go:build OMIT` lines); credits the other third-party code (stdlib
+docs, gopls's matcher, CodeMirror, vim, Solid). Reachable from the
+header ("About") and the foot of the lesson tree. The site's name is our
+own ("Go · Modernized Tour"); lesson pages never call it the official
+Tour.
+
 ### Phase 7: Offline and polish
 Service worker; Yaegi WASM runner as fallback; progress in IndexedDB;
 shortcut cheat sheet (`?`); configurable keymaps; mobile layout;
