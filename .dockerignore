@@ -1,0 +1,14 @@
+# Build context for deploy/web/Dockerfile (the repository root).
+.git
+.github
+docs
+deploy/playground
+**/.DS_Store
+*.log
+web/node_modules
+web/dist
+web/src/lsp/analysis.wasm
+web/src/lsp/wasm_exec.js
+web/src/lsp/typedata.bin
+web/src/lsp/imports.json
+web/src/lsp/docs

@@ -15,7 +15,7 @@ compiled to WebAssembly.
 │  ├ @codemirror/lang-go (Lezer)       │LSP │ stdlib type data, import index     │
 │  ├ @replit/codemirror-vim, themes    │JSON└────────────────────────────────────┘
 │  └ @codemirror/lsp-client ─ postMessage
-│ Run ─► /api/compile (Go Playground backend)
+│ Run ─► /api/compile (self-hosted Go Playground, gVisor)
 └──────────────────────────────────────┘
 ```
 
@@ -30,6 +30,7 @@ compiled to WebAssembly.
 | `web/src/lsp` | Worker that hosts the WASM + postMessage transport for the LSP client |
 | `web/src/editor` | CodeMirror setup, keymaps, vim ex commands, themes |
 | `web/src/runner.ts` | Runs code on the Go Playground backend |
+| `deploy/` | Production images (Caddy + self-hosted golang/playground), compose file and deploy script; see [docs/DEPLOY.md](docs/DEPLOY.md) |
 | `web/src/content` | Lessons generated from the Tour of Go: `tour/` (lesson tree and chapters), `code/<chapter>/*.go` (programs); `checks/*.go` (our exercise checks) |
 
 ## Development
@@ -45,15 +46,24 @@ make build   # production bundle in web/dist
 
 After changing Go code in `analysis/`, re-run `make wasm` and reload the page.
 
-The dev server proxies `/api/compile` to `play.golang.org`. For production,
-self-host [golang/playground](https://github.com/golang/playground) or a small
-proxy at the same path.
+The dev server proxies `/api/compile` to `play.golang.org`. Production
+self-hosts [golang/playground](https://github.com/golang/playground) behind the
+same path, running programs in gVisor.
 
 The production build includes a service worker (`web/src/sw/`): after the
 first visit, lessons, the editor and the language server work offline. Serve
 `index.html` and `sw.js` with `Cache-Control: no-cache` (everything under
 `assets/` is content-hashed). A new deployment shows "A new version of the
 site is available" with a Reload button in open tabs.
+
+## Deployment
+
+https://gotour.gbrzeczek.dev runs on a self-hosted server behind a Cloudflare
+Tunnel. Pushing a tag `vMAJOR.MINOR.PATCH` on a commit in `main` runs CI on it,
+builds four images (Caddy with the static app, and the playground's
+frontend, sandbox and gVisor runner) to ghcr.io, and deploys them over
+Tailscale SSH. Setup, the security model, rollback and maintenance:
+[docs/DEPLOY.md](docs/DEPLOY.md).
 
 ## Shortcuts
 
@@ -108,3 +118,8 @@ Contributors and coding agents: see [AGENTS.md](AGENTS.md).
   © The Go Authors; its license is in that directory. lsplite's completion
   scoring (`analysis/lsplite/complete.go`) follows gopls's rules but is our
   own code.
+- The production `/api/compile` is built from
+  [golang/playground](https://github.com/golang/playground) (BSD-3-Clause,
+  © The Go Authors) at a pinned commit, with our patch
+  `deploy/playground/sandbox-hardening.patch`; its license ships in the
+  images. None of its code is copied into this repository.

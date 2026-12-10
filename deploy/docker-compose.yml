@@ -1,0 +1,86 @@
+# Production deployment for go-modern-tour on the self-hosted server.
+# Runbook: docs/DEPLOY.md.
+#
+# The release workflow (.github/workflows/release.yml) copies this file and
+# deploy/up.sh to /srv/go-modern-tour and runs `./up.sh <version>`.
+#
+#   cloudflared ──web──▶ web (Caddy, static app) ──play──▶ play (go build)
+#                                                            │ sandbox
+#                                                            ▼
+#                     host Docker ◀──socket── sandbox ──▶ gVisor container
+#                                                         per program run
+#
+# No host ports are published. `play` and `sandbox` sit on internal networks
+# with no route to the internet; only `web` is reachable from cloudflared.
+name: go-modern-tour
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "3" }
+
+x-hardened: &hardened
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging: *logging
+
+services:
+  web:
+    <<: *hardened
+    image: ghcr.io/gbrzeczek/go-modern-tour:${IMAGE_TAG:?set by up.sh}
+    read_only: true
+    tmpfs: [/data, /config, /tmp]
+    expose: ["8080"]
+    networks:
+      web:
+        aliases: [go-modern-tour]
+      play: {}
+    depends_on: [play]
+    mem_limit: 128m
+    pids_limit: 128
+
+  # Compiles user programs (no network: modules come from a file:// proxy in
+  # the image). Its root filesystem stays writable because each build
+  # hard-links the warmed std cache into /tmp, which needs one filesystem.
+  play:
+    <<: *hardened
+    image: ghcr.io/gbrzeczek/go-modern-tour-play:${IMAGE_TAG:?set by up.sh}
+    environment:
+      SANDBOX_BACKEND_URL: "http://sandbox:8080/run"
+    expose: ["8080"]
+    networks: [play, sandbox]
+    depends_on: [sandbox]
+    # One build of a Tour program peaked at ~150 MB in testing; the cap
+    # leaves room for several at once and for unusually large programs.
+    mem_limit: 1g
+    cpus: 2
+    pids_limit: 512
+
+  # Runs each compiled binary in a fresh gVisor (runsc) container with no
+  # network, 100 MB of memory, 1 CPU, read-only root, all capabilities
+  # dropped and a 5 s limit (deploy/playground/sandbox-hardening.patch).
+  # It needs the host's Docker socket, which is root-equivalent: that is why
+  # it is reachable only from `play` and runs nothing it receives itself.
+  sandbox:
+    <<: *hardened
+    image: ghcr.io/gbrzeczek/go-modern-tour-sandbox:${IMAGE_TAG:?set by up.sh}
+    command:
+      - "--workers=${SANDBOX_WORKERS:-2}"
+      - "--untrusted-container=ghcr.io/gbrzeczek/go-modern-tour-gvisor:${IMAGE_TAG:?set by up.sh}"
+    read_only: true
+    tmpfs: [/tmp]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    expose: ["8080"]
+    networks: [sandbox]
+    mem_limit: 256m
+    pids_limit: 256
+
+networks:
+  web:
+    external: true
+    name: "${TUNNEL_NETWORK:-web}"
+  play:
+    internal: true
+  sandbox:
+    internal: true

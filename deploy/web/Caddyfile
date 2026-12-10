@@ -1,0 +1,71 @@
+# Production server for go-modern-tour (deploy/web/Dockerfile).
+# TLS ends at Cloudflare; cloudflared reaches this over the `web` Docker
+# network at http://go-modern-tour:8080.
+{
+	admin off
+	auto_https off
+	persist_config off
+	servers {
+		# Only cloudflared and Docker's own networks can reach this port.
+		trusted_proxies static private_ranges
+		client_ip_headers Cf-Connecting-Ip X-Forwarded-For
+	}
+	log {
+		format console
+		level WARN
+	}
+}
+
+:8080 {
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		Content-Security-Policy "frame-ancestors 'none'"
+	}
+
+	# Run and Check: the self-hosted playground (deploy/playground). Only the
+	# app's own request shape gets through: a POST of a small form.
+	handle /api/compile {
+		@notpost not method POST
+		respond @notpost 405
+		request_body {
+			max_size 256KB
+		}
+		header Cache-Control no-store
+		encode zstd gzip
+		rewrite * /compile
+		reverse_proxy play:8080 {
+			header_up -Cookie
+			header_up -Authorization
+			# The playground redirects X-Forwarded-Proto: http to https and
+			# has no use for the client's address.
+			header_up -X-Forwarded-Proto
+			header_up -X-Forwarded-For
+			header_up -X-Forwarded-Host
+			header_up -Cf-Connecting-Ip
+			header_down -Strict-Transport-Security
+			transport http {
+				response_header_timeout 30s
+			}
+		}
+	}
+	handle /api/* {
+		respond 404
+	}
+
+	handle {
+		root * /srv
+		# The service worker and the page that registers it must revalidate
+		# on every visit so a deploy reaches users; everything under assets/
+		# is content-hashed. Other files (tour/ images) revalidate by ETag.
+		@hashed path /assets/*
+		header @hashed Cache-Control "public, max-age=31536000, immutable"
+		@other not path /assets/*
+		header @other Cache-Control no-cache
+		# .wasm is served as application/wasm (Go's MIME table), which
+		# WebAssembly.instantiateStreaming requires.
+		file_server {
+			precompressed br gzip
+		}
+	}
+}

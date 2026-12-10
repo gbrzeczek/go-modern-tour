@@ -6,7 +6,7 @@ DOCS_OUT := web/src/lsp/docs
 GOPLS_VERSION := v0.20.0
 GOPLS := $(shell go env GOPATH)/bin/gopls
 
-.PHONY: setup wasm dev build test check clean gopls baseline floor harness-full content content-check
+.PHONY: setup wasm dev build test check clean gopls baseline floor harness-full content content-check deploy-check
 
 setup: ## install JS deps and build the WASM language server
 	cd web && npm ci
@@ -47,6 +47,17 @@ content: ## convert the pinned Tour of Go into web/src/content (the output is co
 
 content-check: ## fail if the committed content differs from a fresh conversion (downloads x/website, ~170 MB)
 	cd analysis && go run ./cmd/gencontent -check
+
+deploy-check: ## the deploy images must use the Go toolchain pinned in analysis/go.mod (Run must match the editor)
+	@want=$$(sed -n 's/^toolchain go//p' analysis/go.mod); \
+	for f in deploy/web/Dockerfile deploy/playground/Dockerfile; do \
+		got=$$(sed -n 's/^ARG GO_VERSION=//p' $$f); \
+		if [ "$$got" != "$$want" ]; then echo "$$f: GO_VERSION=$$got, analysis/go.mod has toolchain go$$want" >&2; exit 1; fi; \
+	done; \
+	tour=$$(sed -n 's/^[[:space:]]*golang.org\/x\/tour //p' analysis/go.mod); \
+	got=$$(sed -n 's/^ARG TOUR_VERSION=//p' deploy/playground/Dockerfile); \
+	if [ "$$got" != "$$tour" ]; then echo "deploy/playground/Dockerfile: TOUR_VERSION=$$got, analysis/go.mod has golang.org/x/tour $$tour" >&2; exit 1; fi; \
+	echo "deploy images use go$$want and golang.org/x/tour $$tour"
 
 check: test build
 

@@ -3,12 +3,24 @@ on:
   push:
     branches: [main]
   pull_request:
+  # The release workflow runs CI on the tagged commit before deploying.
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit to check out (default: the triggering ref)
+        type: string
+        default: ""
+
+permissions:
+  contents: read
 
 jobs:
   check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
       - uses: actions/setup-go@v6
         with:
           go-version-file: analysis/go.mod
@@ -26,3 +38,32 @@ jobs:
         run: make harness-full
       - name: Build (reports sizes, fails over the first-paint or WASM budget)
         run: make build
+      - name: Deploy images use the toolchain in analysis/go.mod
+        run: make deploy-check
+
+  # Builds the production images (no push) so a broken Dockerfile shows up
+  # before a release tag. The release workflow reuses this cache.
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        include:
+          - { name: go-modern-tour, file: deploy/web/Dockerfile, context: ., target: "" }
+          - { name: go-modern-tour-play, file: deploy/playground/Dockerfile, context: deploy/playground, target: frontend }
+          - { name: go-modern-tour-sandbox, file: deploy/playground/Dockerfile, context: deploy/playground, target: sandbox }
+          - { name: go-modern-tour-gvisor, file: deploy/playground/Dockerfile, context: deploy/playground, target: gvisor }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          target: ${{ matrix.target }}
+          push: false
+          tags: ${{ matrix.name }}:ci
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}

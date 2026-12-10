@@ -1,0 +1,31 @@
+diff --git a/sandbox/sandbox.go b/sandbox/sandbox.go
+index eb81810..a1f1577 100644
+--- a/sandbox/sandbox.go
++++ b/sandbox/sandbox.go
+@@ -143,8 +143,10 @@ func main() {
+ 		log.Printf("Running in dev mode; container published to host at: http://localhost:8080/")
+ 		log.Printf("Run a binary with: curl -v --data-binary @/home/bradfitz/hello http://localhost:8080/run\n")
+ 	} else {
+-		if out, err := execCommand("docker", "pull", *container).CombinedOutput(); err != nil {
+-			log.Fatalf("error pulling %s: %v, %s", *container, err, out)
++		// go-modern-tour: the deploy pulls this image (with registry
++		// credentials this container never sees); only check it is present.
++		if out, err := execCommand("docker", "image", "inspect", "--format", "{{.Id}}", *container).CombinedOutput(); err != nil {
++			log.Fatalf("untrusted container image %s is not on the host: %v, %s", *container, err, out)
+ 		}
+ 		log.Printf("Listening on %s", *listenAddr)
+ 	}
+@@ -471,6 +473,13 @@ func startContainer(ctx context.Context) (_ *Container, err error) {
+ 		"--runtime=runsc",
+ 		"--network=none",
+ 		"--memory="+fmt.Sprint(memoryLimitBytes),
++		// go-modern-tour: defence in depth inside gVisor, and a CPU cap so
++		// user programs cannot starve the other services on the host.
++		"--cpus=1",
++		"--user=1000:1000",
++		"--read-only",
++		"--cap-drop=ALL",
++		"--security-opt=no-new-privileges",
+ 
+ 		*container,
+ 		"--mode=contained")

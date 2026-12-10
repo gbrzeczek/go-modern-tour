@@ -1,0 +1,150 @@
+name: Release
+
+# Pushing a version tag (vMAJOR.MINOR.PATCH) on a commit in main runs CI on
+# it, builds the four images, pushes them to ghcr.io/<owner>/go-modern-tour*
+# and deploys to the server over Tailscale SSH. Run it by hand to redeploy
+# an existing tag. Runbook: docs/DEPLOY.md.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to build and deploy (e.g. v1.2.3)
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      version: ${{ steps.tag.outputs.version }}
+    steps:
+      - id: tag
+        name: Tag is vMAJOR.MINOR.PATCH
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          if ! [[ $TAG =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Release tags look like v1.2.3, got '$TAG'."
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ steps.tag.outputs.tag }}
+          fetch-depth: 0
+      - name: Tagged commit is on main
+        run: |
+          git fetch --quiet origin main
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::${{ steps.tag.outputs.tag }} ($(git rev-parse --short HEAD)) is not on main. Tag a commit that CI has checked on main."
+            exit 1
+          fi
+
+  ci:
+    needs: verify
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: refs/tags/${{ needs.verify.outputs.tag }}
+
+  image:
+    needs: [verify, ci]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - { name: go-modern-tour, file: deploy/web/Dockerfile, context: ., target: "" }
+          - { name: go-modern-tour-play, file: deploy/playground/Dockerfile, context: deploy/playground, target: frontend }
+          - { name: go-modern-tour-sandbox, file: deploy/playground/Dockerfile, context: deploy/playground, target: sandbox }
+          - { name: go-modern-tour-gvisor, file: deploy/playground/Dockerfile, context: deploy/playground, target: gvisor }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ needs.verify.outputs.tag }}
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/${{ matrix.name }}
+          tags: |
+            type=raw,value=${{ needs.verify.outputs.version }}
+            type=sha
+      - uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          target: ${{ matrix.target }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+
+  # Deploys over SSH through Tailscale (ephemeral tag:ci node), as splittr
+  # does. Skipped until the repository variable DEPLOY_HOST is configured.
+  deploy:
+    needs: [verify, image]
+    if: vars.DEPLOY_HOST != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    permissions:
+      contents: read
+      packages: read
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ needs.verify.outputs.tag }}
+      - uses: tailscale/github-action@v3
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+      - name: Set up SSH
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+      - name: Pull, restart and smoke-test on the server
+        env:
+          TARGET: ${{ vars.DEPLOY_USER }}@${{ vars.DEPLOY_HOST }}
+          DEPLOY_DIR: ${{ vars.DEPLOY_DIR || '/srv/go-modern-tour' }}
+          VERSION: ${{ needs.verify.outputs.version }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ssh_() { ssh -i ~/.ssh/id_deploy -o BatchMode=yes "$TARGET" "$@"; }
+          ssh_ "mkdir -p '$DEPLOY_DIR'"
+          scp -i ~/.ssh/id_deploy -o BatchMode=yes deploy/docker-compose.yml deploy/up.sh "$TARGET:$DEPLOY_DIR/"
+          printf '%s' "$GHCR_TOKEN" | ssh_ "set -e
+            trap 'docker logout ghcr.io >/dev/null' EXIT
+            docker login ghcr.io -u '$GHCR_USER' --password-stdin
+            cd '$DEPLOY_DIR'
+            chmod +x up.sh
+            ./up.sh '$VERSION'"

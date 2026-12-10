@@ -21,7 +21,7 @@ phones.
 | App shell | Vite + SolidJS 1.x | No virtual DOM, small runtime. Solid 2 waits for vite-plugin-solid support. |
 | Language intelligence | **lsplite**: our own single-file Go LSP compiled to WASM, in a Web Worker | gopls can't run in a browser (it runs `go list` and needs a real filesystem). Server-side gopls means hosting and latency. Tour code is single-file and uses fixed imports, which is what makes our own server feasible. |
 | Protocol boundary | Plain LSP JSON-RPC strings over postMessage | Lets a server-side gopls replace or augment the worker with no editor changes. |
-| Running code | Go Playground backend at `/api/compile`; no offline runner | Matches real Go (goroutines, `time`). A WASM build of the real compiler is tens of MB; Yaegi with its stdlib is 8.3 MB gzip and can't run the exercise checks (phase 7). |
+| Running code | Go Playground backend at `/api/compile`, self-hosted in production (golang/playground, programs in gVisor); no offline runner | Matches real Go (goroutines, `time`). A WASM build of the real compiler is tens of MB; Yaegi with its stdlib is 8.3 MB gzip and can't run the exercise checks (phase 7). Self-hosted rather than proxied to play.golang.org: no load on the public service, and it compiles with our pinned toolchain, so Run's errors match the editor's (deployment). |
 | Content | Convert the BSD-licensed Tour of Go (`golang.org/x/website/tour`) at build time | Keep license and attribution. Use our own name and branding, never present the app as the official Tour. |
 
 ## Architecture
@@ -913,6 +913,36 @@ keys aren't configurable; the lesson tree marks exercises by their "Exercise:"
 title rather than a field in the index; progress isn't exported or synced
 across devices.
 
+### Deployment (done)
+
+Production at https://gotour.gbrzeczek.dev, on the server and Cloudflare
+Tunnel splittr uses, deployed the same way (version tag → GitHub Actions →
+ghcr.io → Tailscale SSH → `docker compose`). Runbook: `docs/DEPLOY.md`.
+
+- **Static app:** Caddy 2.11 serving `web/dist`, compressed at build time
+  (brotli 11 + gzip 9: 10.2 MB raw, 2.1 MB brotli); `assets/` immutable,
+  `index.html`, `sw.js` and `tour/` `no-cache`. Caddy 2.10.2 answers 206 for
+  precompressed files, hence the pin.
+- **`/api/compile`:** golang/playground at a pinned commit, self-hosted
+  rather than proxied to play.golang.org (which asks third parties to
+  contact the Go team first). Three images: the frontend (`go build` with
+  go1.24.7, the editor's toolchain, checked by `make deploy-check`), the
+  sandbox orchestrator, and the gVisor environment programs run in.
+  Upstream builds Go from source only because its deploys run before Go
+  release binaries exist; the faketime runtime is a stock build tag, so the
+  official `golang` image is enough (image builds take minutes, not 20).
+- **No internet for compiling:** `golang.org/x/tour` is baked into a
+  `file://` module proxy together with its sum.golang.org proof (signed tree
+  head, tiles, lookup), so `go build -mod=mod` verifies go.sum offline.
+  Other modules fail to resolve, as in the editor.
+- **Hardening patch** (`deploy/playground/sandbox-hardening.patch`):
+  programs run with 1 CPU, UID 1000, a read-only root, no capabilities and
+  `no-new-privileges`, on top of upstream's gVisor, no network, 100 MB and
+  5 s; the orchestrator checks for the gVisor image instead of pulling it.
+- **Tested** in Docker with gVisor: Run, Check (failing stub), offline
+  reload in Chromium through Caddy; hostile programs (network, writes,
+  infinite loop, memory and thread bombs) contained.
+
 ## Budgets
 
 | Thing | Budget |
@@ -934,4 +964,5 @@ across devices.
 | WASM size and cold start on phones | Lazy data, service worker cache, compression; TinyGo only if it builds go/types reliably |
 | Drift from new Go releases | Toolchain pinned in `go.mod`; regenerate data in CI; harness catches regressions |
 | Behavior differs from editors with gopls | Compare against the gopls oracle; document known gaps |
-| Playground availability, abuse | Self-host golang/playground or a rate-limited proxy; offline, Run says it needs the network (Yaegi measured and dropped, phase 7) |
+| Playground availability, abuse | Self-hosted golang/playground: gVisor per program, internal networks without internet, CPU/memory caps, Cloudflare rate limit (docs/DEPLOY.md); offline, Run says it needs the network (Yaegi measured and dropped, phase 7) |
+| Sandbox escape reaching other services on the host | The orchestrator holds the Docker socket; only `play` can reach it and it runs nothing itself. Move it to its own VM if the host gets more sensitive (docs/DEPLOY.md) |
