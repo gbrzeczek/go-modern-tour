@@ -123,6 +123,65 @@ func init() {
 	}
 }
 
+func init() {
+	wrongSolutions["loops"] = []string{
+		// Ten fixed steps from 1, the exercise's first version: not enough for large x.
+		`func Sqrt(x float64) float64 {
+	z := 1.0
+	for i := 0; i < 10; i++ {
+		z -= (z*z - x) / (2 * z)
+	}
+	return z
+}`,
+		`func Sqrt(x float64) float64 { return x / 2 }`,
+		// Never stops (caught by the time limit).
+		`func Sqrt(x float64) float64 {
+	z := 1.0
+	for z > 0 {
+		z -= (z*z - x) / (2 * z)
+		z += 1
+	}
+	return z
+}`,
+	}
+	wrongSolutions["errors"] = []string{
+		// The message of the Tour's own solution, not the one the exercise asks for.
+		`type ErrNegativeSqrt float64
+func (e ErrNegativeSqrt) Error() string { return fmt.Sprintf("Sqrt: negative number %g", float64(e)) }
+func Sqrt(x float64) (float64, error) {
+	if x < 0 {
+		return 0, ErrNegativeSqrt(x)
+	}
+	return math.Sqrt(x), nil
+}`,
+		// A plain error instead of ErrNegativeSqrt.
+		`type ErrNegativeSqrt float64
+func (e ErrNegativeSqrt) Error() string { return fmt.Sprintf("cannot Sqrt negative number: %v", float64(e)) }
+func Sqrt(x float64) (float64, error) {
+	if x < 0 {
+		return 0, fmt.Errorf("cannot Sqrt negative number: %v", x)
+	}
+	return math.Sqrt(x), nil
+}`,
+		// No error for negative numbers.
+		`type ErrNegativeSqrt float64
+func (e ErrNegativeSqrt) Error() string { return fmt.Sprintf("cannot Sqrt negative number: %v", float64(e)) }
+func Sqrt(x float64) (float64, error) { return math.Sqrt(math.Abs(x)), nil }`,
+		// The trap the exercise warns about: a stack overflow (exit 2, not 1).
+		`type ErrNegativeSqrt float64
+func (e ErrNegativeSqrt) Error() string { return fmt.Sprint(e) }
+func Sqrt(x float64) (float64, error) { return 0, ErrNegativeSqrt(x) }`,
+	}
+}
+
+// solutionFixes patch a Tour solution before it is run with its check.
+// The Tour's errors.go returns "Sqrt: negative number -2", but the
+// exercise text (which the check follows) asks for
+// "cannot Sqrt negative number: -2".
+var solutionFixes = map[string][2]string{
+	"errors": {`"Sqrt: negative number %g"`, `"cannot Sqrt negative number: %g"`},
+}
+
 // wrongPreludes are the declarations around each wrong solution.
 var wrongPreludes = map[string]string{
 	"slices":    "package main\n\nimport \"golang.org/x/tour/pic\"\n\n%s\n\nfunc main() { pic.Show(Pic) }\n",
@@ -131,6 +190,8 @@ var wrongPreludes = map[string]string{
 	"images":    "package main\n\nimport (\n\t\"image\"\n\t\"image/color\"\n\n\t\"golang.org/x/tour/pic\"\n)\n\ntype Image struct{}\n\n%s\n",
 	"stringers": "package main\n\nimport \"fmt\"\n\ntype IPAddr [4]byte\n\n%s\n\nfunc main() {}\n",
 	"rot13":     "package main\n\nimport \"io\"\n\ntype rot13Reader struct {\n\tr io.Reader\n}\n\n%s\n\nfunc main() {}\n",
+	"loops":     "package main\n\n%s\n\nfunc main() {}\n",
+	"errors":    "package main\n\nimport (\n\t\"fmt\"\n\t\"math\"\n)\n\nvar _ = math.Pi\n\n%s\n\nfunc main() {}\n",
 	"trees":     "package main\n\nimport \"golang.org/x/tour/tree\"\n\n%s\n\nfunc main() {}\n",
 }
 
@@ -192,6 +253,12 @@ func TestChecks(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if f, ok := solutionFixes[name]; ok {
+				if !strings.Contains(string(sol), f[0]) {
+					t.Fatalf("solution fix %q no longer applies", f[0])
+				}
+				sol = []byte(strings.Replace(string(sol), f[0], f[1], 1))
+			}
 			out, exit, built := runWithCheck(t, name, string(sol), check)
 			if !built || exit != 0 || strings.Contains(out, "FAIL") || !strings.Contains(out, "ok ") {
 				t.Errorf("the Tour's solution fails the check (built %v, exit %d):\n%s", built, exit, out)
@@ -216,7 +283,7 @@ func TestChecks(t *testing.T) {
 				out, exit, built := runWithCheck(t, name, prog, check)
 				if !built {
 					t.Errorf("wrong solution %d doesn't build:\n%s", i, out)
-				} else if exit != 1 || !strings.Contains(out, "FAIL") {
+				} else if exit == 0 || (exit == 1 && !strings.Contains(out, "FAIL")) {
 					t.Errorf("wrong solution %d passes (exit %d):\n%s", i, exit, out)
 				}
 			}

@@ -596,14 +596,28 @@ Tour.
 
 **Exercise checks** (`web/src/content/checks/<name>.go`, hand-written,
 embedded into the chapter JSON by the converter; mapped to exercises in
-`gencontent.checks`): Slices (`pic`), Maps (`wc`), Stringers, Readers
-(`reader`), rot13Reader, Images (`pic`) and Equivalent Binary Trees
-(`tree`). Stringers and rot13Reader have no x/tour helper; the original
+`gencontent.checks`): Loops and Functions, Slices (`pic`), Maps (`wc`),
+Stringers, Errors, Readers (`reader`), rot13Reader, Images (`pic`) and
+Equivalent Binary Trees (`tree`). Stringers and rot13Reader have no x/tour helper; the original
 Tour only prints their output. Their checks test `String()` on five
 addresses (also through `fmt`), and rot13 decoding of both cases,
 non-letters left alone, 1-byte reads and an underlying reader that
 returns its last bytes together with `io.EOF`
 (`iotest.DataErrReader`).
+- **Loops and Functions:** `Sqrt` within 1e-6 (relative) of `math.Sqrt`
+  for ten values from 0.01 to 1e6, which the exercise's first version
+  (ten fixed steps from 1) misses for large x; a 2 s limit catches loops
+  that never stop.
+- **Errors** follows the exercise text: `ErrNegativeSqrt(-2).Error()`
+  must be `"cannot Sqrt negative number: -2"`, and `Sqrt` must return an
+  `ErrNegativeSqrt` for negative input and the root with a nil error
+  otherwise. The Tour's own `solutions/errors.go` returns `"Sqrt: negative
+  number -2"`, which contradicts its text, so the test runs it with only
+  that message changed (`solutionFixes`). The `fmt.Sprint(e)` trap the
+  page warns about overflows the stack, which no check can recover from;
+  the check prints what it is about to call first, so the output ends at
+  a line pointing to the page's note (on the playground the program is
+  killed, exit 137).
 - **How:** "Check ✓" (`Ctrl/⌘-Shift-Enter`, `:check`) sends the user's
   program to the playground with the check as a second file
   (`tourcheck.go`, the playground's txtar format). The check's `init`
@@ -641,20 +655,20 @@ returns its last bytes together with `io.EOF`
   each stub fails with its `Needs` hint, each Tour solution passes,
   pictures render.
 - **Size:** checks add 1–2 KB gzip to their chapter (methods, the
-  largest chapter with four checks, 8.9 KB); main JS 219 KB gzip -9.
+  largest chapter with five checks, 9.4 KB); main JS 219 KB gzip -9.
 
 **Summary of sizes after phase 6:** main JS 219 KB gzip -9 (213 KB
 before; still over the 150 KB first-paint budget, as before; phase 7
 splits the editor out). Lesson content outside the main bundle: index
-5.9 KB raw in the main bundle, chapters 1.6–8.9 KB gzip each, loaded on
+5.9 KB raw in the main bundle, chapters 1.6–9.4 KB gzip each, loaded on
 demand; about page 2.1 KB; the tree image 14 KB. `make test` takes about
 13 s from clean with an empty test cache here (go test: harness 5 s,
 gencontent with the check builds 6 s, lsplite 7 s, in parallel).
 
-**Left open:** Loops and Functions, Fibonacci closure, Errors, Web
-Crawler and the HTTP handlers exercise have no check. Solutions are
+**Left open:** Fibonacci closure, Web Crawler and the HTTP handlers
+exercise have no check. Solutions are
 not shown, as in the original Tour (they sit in its source repository,
-`_content/tour/solutions`, and its UI never links them); we copy five
+`_content/tour/solutions`, and its UI never links them); we copy nine
 of them only as test data for the checks. The lesson pages are English
 only (the Tour's translations live in other repositories); Run/Check
 need the playground (no offline run until phase 7).
@@ -676,7 +690,7 @@ through `Server.Handle`; check the response size and latency in WASM.
 |---|---|
 | Main JS (compressed) | ≤ 150 KB for first paint; editor extras lazy |
 | Core analysis WASM (compressed) | ≤ 2.5 MB (2.14 MB after phase 2, 2.22 MB after phase 4, 2.31 MB after phase 5; gzip -9) |
-| Lesson content (compressed) | index in the main bundle (5.9 KB raw); chapters 1.6–8.9 KB each, loaded on first visit |
+| Lesson content (compressed) | index in the main bundle (5.9 KB raw); chapters 1.6–9.4 KB each, loaded on first visit |
 | Data next to the WASM (compressed) | type data 124 KB, auto-import index 9 KB (fetched after the WASM, never blocking it); docs per package on first use (fmt 8 KB; 240 KB for all 58) |
 | Diagnostics after a keystroke | ≤ 50 ms (debounced; 2.8 ms after phase 2) |
 | Completion response | ≤ 30 ms p95 (≈ 1–3 ms in WASM after phase 4) |

@@ -79,6 +79,8 @@ var checkSolutions = map[string]string{
 	"trees":     "binarytrees.go",
 	"stringers": "stringers.go",
 	"rot13":     "rot13.go",
+	"loops":     "loops.go",
+	"errors":    "errors.go",
 }
 
 // Output paths, relative to the repository root. Convert owns the

@@ -162,4 +162,6 @@ var checks = map[string]string{
 	"concurrency/exercise-equivalent-binary-trees.go": "trees",
 	"methods/exercise-stringer.go":                    "stringers",
 	"methods/exercise-rot-reader.go":                  "rot13",
+	"flowcontrol/exercise-loops-and-functions.go":     "loops",
+	"methods/exercise-errors.go":                      "errors",
 }
