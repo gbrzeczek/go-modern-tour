@@ -254,7 +254,7 @@ func TestCommittedContent(t *testing.T) {
 		rel, _ := filepath.Rel(filepath.Join(root, CodeDir), f)
 		programs[filepath.ToSlash(rel)] = true
 	}
-	pages := 0
+	pages, checked := 0, 0
 	for _, e := range idx.Chapters {
 		var ch Chapter
 		b, err := os.ReadFile(filepath.Join(root, ContentDir, "chapters", e.ID+".json"))
@@ -277,6 +277,13 @@ func TestCommittedContent(t *testing.T) {
 					t.Errorf("%s %q: image %s: %v", e.ID, p.Title, m[1], err)
 				}
 			}
+			if p.Check != nil {
+				src, err := os.ReadFile(filepath.Join(root, ChecksDir, p.Check.Name+".go"))
+				if err != nil || string(src) != p.Check.Src {
+					t.Errorf("%s %q: check %s differs from %s (run make content): %v", e.ID, p.Title, p.Check.Name, ChecksDir, err)
+				}
+				checked++
+			}
 			if p.File == "" {
 				continue
 			}
@@ -289,6 +296,9 @@ func TestCommittedContent(t *testing.T) {
 	}
 	for p := range programs {
 		t.Errorf("program %s belongs to no page", p)
+	}
+	if checked != len(checks) {
+		t.Errorf("%d pages have a check, want %d", checked, len(checks))
 	}
 	if pages < 90 {
 		t.Errorf("only %d pages", pages)

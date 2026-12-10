@@ -13,6 +13,7 @@ import { goCompletion } from "../lsp/completion";
 
 export interface EditorCommands {
   run(): void;
+  check(): void;
   next(): void;
   prev(): void;
   reset(): void;
@@ -27,6 +28,7 @@ export class TourEditor {
   constructor(parent: HTMLElement, client: LSPClient, cmds: EditorCommands, opts: { vim: boolean; theme: string }) {
     const appKeys = keymap.of([
       { key: "Mod-Enter", run: () => (cmds.run(), true) },
+      { key: "Mod-Shift-Enter", run: () => (cmds.check(), true) },
       { key: "Alt-ArrowRight", run: () => (cmds.next(), true) },
       { key: "Alt-ArrowLeft", run: () => (cmds.prev(), true) },
     ]);
@@ -51,6 +53,7 @@ export class TourEditor {
 
     // Vim ex commands mirroring the app shortcuts.
     Vim.defineEx("run", "ru", () => cmds.run());
+    Vim.defineEx("check", "che", () => cmds.check());
     Vim.defineEx("next", "n", () => cmds.next());
     Vim.defineEx("prev", "pr", () => cmds.prev());
     Vim.defineEx("reset", "res", () => cmds.reset());

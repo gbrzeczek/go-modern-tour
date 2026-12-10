@@ -462,7 +462,7 @@ What landed:
   `unimported-pkg` answers vary by run, so that kind is not
   strict-compared.
 
-### Phase 6: Content pipeline (in progress)
+### Phase 6: Content pipeline (done)
 Plan: convert the Tour `.article` / present files into lesson JSON at build
 time; attribution page; lesson tree with chapters; optional exercise
 checking (`pic`, `wc`, `tree`, `reader`).
@@ -594,10 +594,68 @@ header ("About") and the foot of the lesson tree. The site's name is our
 own ("Go · Modernized Tour"); lesson pages never call it the official
 Tour.
 
+**Exercise checks** (`web/src/content/checks/<name>.go`, hand-written,
+embedded into the chapter JSON by the converter; mapped to exercises in
+`gencontent.checks`): Slices (`pic`), Maps (`wc`), Readers (`reader`),
+Images (`pic`) and Equivalent Binary Trees (`tree`).
+- **How:** "Check ✓" (`Ctrl/⌘-Shift-Enter`, `:check`) sends the user's
+  program to the playground with the check as a second file
+  (`tourcheck.go`, the playground's txtar format). The check's `init`
+  calls the user's functions, prints `ok` / `FAIL` lines and exits 0 or
+  1, so `main` never runs; the playground returns the exit status, which
+  is the verdict. A program that doesn't build with the check (a stub, a
+  changed signature) shows the compiler's errors and the check's
+  `// Needs:` line.
+- **Why on the playground, not locally:** checking means running the
+  user's code (`Walk` must send values in order on a channel, `Read`
+  must fill buffers, `WordCount` must count), and programs already run
+  there; a local interpreter is phase 7's Yaegi fallback. Comparing
+  printed output instead would depend on what the user's `main` prints;
+  the `init` hook tests the functions directly and needs nothing from
+  `main`. The checks don't rely on x/tour's own printers (`wc.Test`
+  stops at the first failure and prints `PASS`/`FAIL` without a
+  status; `reader.Validate` prints to stderr), but test the same
+  properties, more of them (empty input, tabs and newlines for
+  `WordCount`; `tree.New(3)`, `Same` both ways; small buffers for
+  `Read`), with timeouts for code that blocks.
+- **Images** is the exception: the Tour's own solution puts the size in
+  fields (`Image{256, 256}` in `main`), so the zero value can't be
+  checked. Its check calls `main` itself with stdout captured and
+  verifies that it shows a PNG of non-zero size. Slices shows the
+  picture after passing.
+- **Pictures:** `pic.Show` / `pic.ShowImage` print `IMAGE:<base64 PNG>`;
+  the output panel renders those lines as images (for Run too).
+- **Tests** (`gencontent/checks_test.go`, `go build` + run natively):
+  each check passes the Tour's solution (copied from
+  `_content/tour/solutions` into `testdata/solutions` by the converter),
+  fails the exercise as given (it fails to build, or exits 1), and fails
+  2–3 plausible wrong solutions each (rows and columns swapped, splitting
+  on single spaces, `io.EOF` with data, pre-order walk, an image `main`
+  never shows, ...). Checked in Chromium against the real playground:
+  each stub fails with its `Needs` hint, each Tour solution passes,
+  pictures render.
+- **Size:** checks add 1–2 KB gzip to their chapter (methods, the
+  largest chapter, 8.1 KB); main JS 219 KB gzip -9.
+
+**Summary of sizes after phase 6:** main JS 219 KB gzip -9 (213 KB
+before; still over the 150 KB first-paint budget, as before; phase 7
+splits the editor out). Lesson content outside the main bundle: index
+5.9 KB raw in the main bundle, chapters 1.6–8.1 KB gzip each, loaded on
+demand; about page 2.1 KB; the tree image 14 KB. `make test` takes about
+13 s from clean with an empty test cache here (go test: harness 5 s,
+gencontent with the check builds 6 s, lsplite 7 s, in parallel).
+
+**Left open:** rot13 (Exercise: rot13Reader), Stringers, Errors and the
+Web Crawler have no check (rot13 and Stringers would be easy with the
+same pattern); the Tour's solutions are not shown to readers; the
+lesson pages are English only (the Tour's translations live in other
+repositories); Run/Check need the playground (no offline run until
+phase 7).
+
 ### Phase 7: Offline and polish
 Service worker; Yaegi WASM runner as fallback; progress in IndexedDB;
 shortcut cheat sheet (`?`); configurable keymaps; mobile layout;
-code splitting (main bundle is currently 218 KB compressed).
+code splitting (main bundle is currently 219 KB compressed).
 
 Completion documentation (moved from phase 5): attach `documentation`
 (Markdown, as hover renders it) to the first ~10 completion items, only for
@@ -611,6 +669,7 @@ through `Server.Handle`; check the response size and latency in WASM.
 |---|---|
 | Main JS (compressed) | ≤ 150 KB for first paint; editor extras lazy |
 | Core analysis WASM (compressed) | ≤ 2.5 MB (2.14 MB after phase 2, 2.22 MB after phase 4, 2.31 MB after phase 5; gzip -9) |
+| Lesson content (compressed) | index in the main bundle (5.9 KB raw); chapters 1.6–8.1 KB each, loaded on first visit |
 | Data next to the WASM (compressed) | type data 124 KB, auto-import index 9 KB (fetched after the WASM, never blocking it); docs per package on first use (fmt 8 KB; 240 KB for all 58) |
 | Diagnostics after a keystroke | ≤ 50 ms (debounced; 2.8 ms after phase 2) |
 | Completion response | ≤ 30 ms p95 (≈ 1–3 ms in WASM after phase 4) |

@@ -61,3 +61,8 @@ article nav.pager { display: flex; align-items: center; gap: 12px; margin-top: 2
 .about h2 { font-size: 1.15em; margin-top: 1.6em; }
 .about pre.license { white-space: pre-wrap; font-size: .85em; }
 .toc-foot { margin-top: 20px; border-top: 1px solid var(--border); padding-top: 12px; }
+/* Run output: exercise verdicts and pictures from x/tour/pic */
+.verdict { font-family: system-ui, sans-serif; font-weight: 600; padding: 4px 10px; border-radius: 6px; margin-bottom: 8px; white-space: normal; }
+.verdict.pass { color: #9ece6a; border: 1px solid #9ece6a; }
+.verdict.fail { color: var(--error); border: 1px solid var(--error); }
+.output img.pic { display: block; image-rendering: pixelated; max-width: 100%; margin: 6px 0; }

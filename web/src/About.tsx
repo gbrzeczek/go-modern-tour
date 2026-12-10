@@ -34,6 +34,8 @@ export default function About() {
       </ul>
       <p>
         Programs run on the <a href="https://go.dev/play/" target="_blank" rel="noopener">Go Playground</a>.
+        The exercise checks (the Check button on some exercises) are this site's own code, not part of the
+        Tour.
       </p>
 
       <h2>Other code and data</h2>

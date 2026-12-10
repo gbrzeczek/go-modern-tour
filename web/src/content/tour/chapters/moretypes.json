@@ -108,7 +108,11 @@
 			"title": "Exercise: Slices",
 			"html": "<p>Implement <code>Pic</code>. It should return a slice of length <code>dy</code>, each element of which is a slice of <code>dx</code> 8-bit unsigned integers. When you run the program, it will display your picture, interpreting the integers as grayscale (well, bluescale) values.</p>\n<p>The choice of image is up to you. Interesting functions include <code>(x+y)/2</code>, <code>x*y</code>, and <code>x^y</code>.</p>\n<p>(You need to use a loop to allocate each <code>[]uint8</code> inside the <code>[][]uint8</code>.)</p>\n<p>(Use <code>uint8(intValue)</code> to convert between types.)</p>\n",
 			"file": "moretypes/exercise-slices.go",
-			"code": "package main\n\nimport \"golang.org/x/tour/pic\"\n\nfunc Pic(dx, dy int) [][]uint8 {\n}\n\nfunc main() {\n\tpic.Show(Pic)\n}\n"
+			"code": "package main\n\nimport \"golang.org/x/tour/pic\"\n\nfunc Pic(dx, dy int) [][]uint8 {\n}\n\nfunc main() {\n\tpic.Show(Pic)\n}\n",
+			"check": {
+				"name": "slices",
+				"src": "// Check for \"Exercise: Slices\": Pic must return dy slices of dx values.\n// Needs: func Pic(dx, dy int) [][]uint8\n\npackage main\n\nimport (\n\t\"fmt\"\n\t\"os\"\n\n\t\"golang.org/x/tour/pic\"\n)\n\nfunc init() {\n\tok := true\n\tfor _, size := range [][2]int{{256, 256}, {3, 5}, {7, 2}} {\n\t\tdx, dy := size[0], size[1]\n\t\tmsg := tourcheckPic(dx, dy)\n\t\tif msg != \"\" {\n\t\t\tok = false\n\t\t\tfmt.Printf(\"FAIL Pic(%d, %d): %s\\n\", dx, dy, msg)\n\t\t} else {\n\t\t\tfmt.Printf(\"ok   Pic(%d, %d) returns %d rows of %d values\\n\", dx, dy, dy, dx)\n\t\t}\n\t}\n\tif !ok {\n\t\tos.Exit(1)\n\t}\n\tpic.Show(Pic)\n\tos.Exit(0)\n}\n\nfunc tourcheckPic(dx, dy int) (msg string) {\n\tdefer func() {\n\t\tif r := recover(); r != nil {\n\t\t\tmsg = fmt.Sprint(\"panic: \", r)\n\t\t}\n\t}()\n\tp := Pic(dx, dy)\n\tif len(p) != dy {\n\t\treturn fmt.Sprintf(\"got %d rows, want dy = %d\", len(p), dy)\n\t}\n\tfor y, row := range p {\n\t\tif len(row) != dx {\n\t\t\treturn fmt.Sprintf(\"row %d has %d values, want dx = %d\", y, len(row), dx)\n\t\t}\n\t}\n\treturn \"\"\n}\n"
+			}
 		},
 		{
 			"title": "Maps",
@@ -138,7 +142,11 @@
 			"title": "Exercise: Maps",
 			"html": "<p>Implement <code>WordCount</code>.  It should return a map of the counts of each “word” in the string <code>s</code>. The <code>wc.Test</code> function runs a test suite against the provided function and prints success or failure.</p>\n<p>You might find <a href=\"https://go.dev/pkg/strings/#Fields\" target=\"_blank\" rel=\"noopener\">strings.Fields</a> helpful.</p>\n",
 			"file": "moretypes/exercise-maps.go",
-			"code": "package main\n\nimport (\n\t\"golang.org/x/tour/wc\"\n)\n\nfunc WordCount(s string) map[string]int {\n\treturn map[string]int{\"x\": 1}\n}\n\nfunc main() {\n\twc.Test(WordCount)\n}\n"
+			"code": "package main\n\nimport (\n\t\"golang.org/x/tour/wc\"\n)\n\nfunc WordCount(s string) map[string]int {\n\treturn map[string]int{\"x\": 1}\n}\n\nfunc main() {\n\twc.Test(WordCount)\n}\n",
+			"check": {
+				"name": "maps",
+				"src": "// Check for \"Exercise: Maps\": WordCount must count each word of s.\n// Needs: func WordCount(s string) map[string]int\n\npackage main\n\nimport (\n\t\"fmt\"\n\t\"os\"\n\t\"strings\"\n)\n\nfunc init() {\n\tok := true\n\tfor _, s := range []string{\n\t\t\"I am learning Go!\",\n\t\t\"The quick brown fox jumped over the lazy dog.\",\n\t\t\"I ate a donut. Then I ate another donut.\",\n\t\t\"A man a plan a canal panama.\",\n\t\t\"  spaces\\tand\\ttabs  and\\nnewlines \",\n\t\t\"\",\n\t} {\n\t\twant := map[string]int{}\n\t\tfor _, w := range strings.Fields(s) {\n\t\t\twant[w]++\n\t\t}\n\t\tgot, msg := tourcheckWordCount(s)\n\t\tif msg == \"\" && !tourcheckSameCounts(got, want) {\n\t\t\tmsg = fmt.Sprintf(\"got %v, want %v\", got, want)\n\t\t}\n\t\tif msg != \"\" {\n\t\t\tok = false\n\t\t\tfmt.Printf(\"FAIL WordCount(%q): %s\\n\", s, msg)\n\t\t} else {\n\t\t\tfmt.Printf(\"ok   WordCount(%q) = %v\\n\", s, got)\n\t\t}\n\t}\n\tif !ok {\n\t\tos.Exit(1)\n\t}\n\tos.Exit(0)\n}\n\nfunc tourcheckWordCount(s string) (m map[string]int, msg string) {\n\tdefer func() {\n\t\tif r := recover(); r != nil {\n\t\t\tmsg = fmt.Sprint(\"panic: \", r)\n\t\t}\n\t}()\n\treturn WordCount(s), \"\"\n}\n\nfunc tourcheckSameCounts(a, b map[string]int) bool {\n\tif len(a) != len(b) {\n\t\treturn false\n\t}\n\tfor k, v := range b {\n\t\tif a[k] != v {\n\t\t\treturn false\n\t\t}\n\t}\n\treturn true\n}\n"
+			}
 		},
 		{
 			"title": "Function values",

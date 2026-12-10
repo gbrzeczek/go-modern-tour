@@ -4,7 +4,7 @@ import { Toc } from "./Toc";
 import { TourEditor } from "./editor/editor";
 import { chromeVars, palettes } from "./editor/themes";
 import { createLSPClient } from "./lsp/client";
-import { runOnPlayground, type RunEvent } from "./runner";
+import { runOnPlayground, splitImages, type RunEvent } from "./runner";
 
 const store = {
   get: <T,>(k: string, d: T): T => {
@@ -50,7 +50,8 @@ export function App() {
   const [theme, setTheme] = createSignal(store.get("theme", "Tokyo Night"));
   const [output, setOutput] = createSignal<RunEvent[]>([]);
   const [errors, setErrors] = createSignal("");
-  const [running, setRunning] = createSignal(false);
+  const [running, setRunning] = createSignal<"" | "run" | "check">("");
+  const [verdict, setVerdict] = createSignal<{ ok: boolean; text: string } | undefined>();
 
   const [chapter, { refetch }] = createResource(() => ref().chapter, loadChapter);
   const page = () => {
@@ -74,15 +75,20 @@ export function App() {
   const prev = () => goTo(about() ? ref() : pages[position() - 1]);
   const toggleToc = () => setTocOpen((o) => !o);
 
-  const run = async () => {
-    if (!shownFile) return;
+  // Runs the program; with check, the page's exercise check goes along as a
+  // second file whose init tests the program and exits 0 (pass) or 1.
+  const execute = async (mode: "run" | "check") => {
+    const chk = page()?.check;
+    if (!shownFile || (mode === "check" && !chk)) return;
     runAbort?.abort();
     const abort = (runAbort = new AbortController());
-    setRunning(true);
+    setRunning(mode);
     setOutput([]);
     setErrors("");
+    setVerdict(undefined);
     try {
-      const res = await runOnPlayground(editor.text, abort.signal);
+      const extra: Record<string, string> = mode === "check" && chk ? { "tourcheck.go": chk.src } : {};
+      const res = await runOnPlayground(editor.text, abort.signal, extra);
       setErrors(res.errors);
       // Replay events with their recorded delays (capped) so goroutine output feels live.
       for (const ev of res.events) {
@@ -90,11 +96,35 @@ export function App() {
         if (abort.signal.aborted) return;
         setOutput((o) => [...o, ev]);
       }
+      if (mode === "check" && chk) {
+        const needs = /^\/\/ Needs: (.*)$/m.exec(chk.src)?.[1];
+        setVerdict(
+          res.errors
+            ? { ok: false, text: `Your program doesn't build with the check.${needs ? ` The check needs: ${needs}.` : ""}` }
+            : res.status === 0
+              ? { ok: true, text: "Check passed." }
+              : { ok: false, text: `Check failed (exit status ${res.status}).` },
+        );
+      }
     } catch (e) {
       if ((e as Error).name !== "AbortError") setErrors(String(e));
     } finally {
-      if (runAbort === abort) setRunning(false);
+      if (runAbort === abort) setRunning("");
     }
+  };
+  const run = () => execute("run");
+  const check = () => execute("check");
+
+  // Output with consecutive same-stream events joined, so an image line
+  // split across events still decodes.
+  const outputParts = () => {
+    const joined: RunEvent[] = [];
+    for (const ev of output()) {
+      const last = joined[joined.length - 1];
+      if (last && last.kind === ev.kind) last.message += ev.message;
+      else joined.push({ ...ev });
+    }
+    return joined.flatMap(splitImages);
   };
 
   const reset = () => {
@@ -105,7 +135,7 @@ export function App() {
   };
 
   onMount(() => {
-    editor = new TourEditor(editorEl, createLSPClient(), { run, next, prev, reset, toc: toggleToc }, {
+    editor = new TourEditor(editorEl, createLSPClient(), { run, check, next, prev, reset, toc: toggleToc }, {
       vim: vimOn(),
       theme: theme(),
     });
@@ -144,9 +174,10 @@ export function App() {
     if (p.file !== shownFile) {
       saveCode();
       runAbort?.abort();
-      setRunning(false);
+      setRunning("");
       setOutput([]);
       setErrors("");
+      setVerdict(undefined);
       shownFile = p.file;
       if (p.file) {
         editor.setText(store.get(codeKey(p.file), p.code ?? ""));
@@ -244,12 +275,28 @@ export function App() {
         <section class="work" aria-hidden={!page()?.file}>
           <div class="editor" ref={editorEl} />
           <div class="toolbar">
-            <button onClick={run} disabled={running()}>{running() ? "Running…" : "Run ▶"}</button>
+            <button onClick={run} disabled={!!running()}>{running() === "run" ? "Running…" : "Run ▶"}</button>
+            <Show when={page()?.check}>
+              <button onClick={check} disabled={!!running()} title="Run the exercise check on the playground (Ctrl/⌘-Shift-Enter, :check)">
+                {running() === "check" ? "Checking…" : "Check ✓"}
+              </button>
+            </Show>
             <button onClick={reset}>Reset</button>
           </div>
-          <pre class="output">
+          <pre class="output" aria-live="polite">
+            <Show when={verdict()}>
+              {(v) => <div class={v().ok ? "verdict pass" : "verdict fail"}>{v().ok ? "✓ " : "✗ "}{v().text}</div>}
+            </Show>
             <Show when={errors()}><span class="err">{errors()}</span></Show>
-            <For each={output()}>{(ev) => <span class={ev.kind === "stderr" ? "err" : ""}>{ev.message}</span>}</For>
+            <For each={outputParts()}>
+              {(part) =>
+                part.kind === "image" ? (
+                  <img class="pic" src={part.src} alt="Image printed by the program" />
+                ) : (
+                  <span class={part.kind === "stderr" ? "err" : ""}>{part.text}</span>
+                )
+              }
+            </For>
           </pre>
         </section>
       </main>

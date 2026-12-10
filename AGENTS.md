@@ -99,5 +99,12 @@ env -i PATH="$PATH" HOME="$HOME" GOOS=js GOARCH=wasm go test -exec="$(go env GOR
   attribution page). Overrides adapt text about the official Tour's
   interface only, never lesson content about Go. Regenerating changes the
   completion case set: run `make baseline` and `make floor` too.
+- Exercise checks (`web/src/content/checks/*.go`) are ours: a second file
+  whose `init` tests the user's functions and exits 0/1. They are embedded
+  in the chapter JSON, so run `make content` after editing one. Each needs
+  a `// Needs:` line, must pass the Tour's solution and fail the stub, and
+  every mistake it should catch gets a case in `wrongSolutions`
+  (`internal/gencontent/checks_test.go`). Prefix its helper names with
+  `tourcheck` (they share package main with the user's code).
 - In sandboxed environments the dev proxy honours `HTTPS_PROXY` (see
   `web/vite.config.ts`).

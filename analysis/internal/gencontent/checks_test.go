@@ -1,0 +1,179 @@
+package gencontent
+
+import (
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// wrongSolutions are plausible mistakes each check must catch (the
+// program builds and runs, and the check exits 1).
+var wrongSolutions = map[string][]string{
+	"slices": {
+		`func Pic(dx, dy int) [][]uint8 { return make([][]uint8, dx) }`, // rows and columns swapped
+		`func Pic(dx, dy int) [][]uint8 {
+	p := make([][]uint8, dy)
+	for y := range p {
+		p[y] = make([]uint8, dy)
+	}
+	return p
+}`,
+		`func Pic(dx, dy int) [][]uint8 { var p [][]uint8; return p[:dy] }`, // panics
+	},
+	"maps": {
+		`func WordCount(s string) map[string]int { return map[string]int{"x": 1} }`,
+		`func WordCount(s string) map[string]int {
+	m := map[string]int{}
+	for _, w := range strings.Split(s, " ") {
+		m[w]++
+	}
+	return m
+}`,
+	},
+	"reader": {
+		`func (MyReader) Read(b []byte) (int, error) {
+	for i := range b {
+		b[i] = 'B'
+	}
+	return len(b), nil
+}`,
+		`func (MyReader) Read(b []byte) (int, error) {
+	for i := range b {
+		b[i] = 'A'
+	}
+	return len(b), io.EOF
+}`,
+		`func (MyReader) Read(b []byte) (int, error) { return 0, nil }`,
+	},
+	"images": {
+		`func (Image) ColorModel() color.Model { return color.RGBAModel }
+func (Image) Bounds() image.Rectangle { return image.Rectangle{} }
+func (Image) At(x, y int) color.Color { return color.RGBA{} }
+func main() { pic.ShowImage(Image{}) }`, // empty
+		`func (Image) ColorModel() color.Model { return color.RGBAModel }
+func (Image) Bounds() image.Rectangle { return image.Rect(0, 0, 10, 10) }
+func (Image) At(x, y int) color.Color { return nil }
+func main() { pic.ShowImage(Image{}) }`, // panics while encoding
+		`func (Image) ColorModel() color.Model { return color.RGBAModel }
+func (Image) Bounds() image.Rectangle { return image.Rect(0, 0, 10, 10) }
+func (Image) At(x, y int) color.Color { return color.RGBA{} }
+func main() { _ = pic.ShowImage }`, // never shown
+	},
+	"trees": {
+		// Pre-order instead of in-order.
+		`func Walk(t *tree.Tree, ch chan int) {
+	if t == nil {
+		return
+	}
+	ch <- t.Value
+	Walk(t.Left, ch)
+	Walk(t.Right, ch)
+}
+func Same(t1, t2 *tree.Tree) bool { return true }`,
+		// Never sends.
+		`func Walk(t *tree.Tree, ch chan int) {}
+func Same(t1, t2 *tree.Tree) bool { return t1 == t2 }`,
+	},
+}
+
+// wrongPreludes are the declarations around each wrong solution.
+var wrongPreludes = map[string]string{
+	"slices": "package main\n\nimport \"golang.org/x/tour/pic\"\n\n%s\n\nfunc main() { pic.Show(Pic) }\n",
+	"maps":   "package main\n\nimport \"strings\"\n\nvar _ = strings.Fields\n\n%s\n\nfunc main() {}\n",
+	"reader": "package main\n\nimport \"io\"\n\nvar _ = io.EOF\n\ntype MyReader struct{}\n\n%s\n\nfunc main() {}\n",
+	"images": "package main\n\nimport (\n\t\"image\"\n\t\"image/color\"\n\n\t\"golang.org/x/tour/pic\"\n)\n\ntype Image struct{}\n\n%s\n",
+	"trees":  "package main\n\nimport \"golang.org/x/tour/tree\"\n\n%s\n\nfunc main() {}\n",
+}
+
+// runWithCheck builds and runs prog with the check file next to it, as
+// the editor sends them to the playground. It returns the output and
+// whether the program built.
+func runWithCheck(t *testing.T, name, prog, check string) (out string, exit int, built bool) {
+	t.Helper()
+	dir, err := os.MkdirTemp("testdata", "check-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	os.WriteFile(filepath.Join(dir, "prog.go"), []byte(prog), 0o644)
+	os.WriteFile(filepath.Join(dir, "tourcheck.go"), []byte(check), 0o644)
+	bin := filepath.Join(dir, "prog")
+	build := exec.Command("go", "build", "-tags=OMIT", "-o", bin, "./"+dir)
+	if b, err := build.CombinedOutput(); err != nil {
+		return string(b), -1, false
+	}
+	cmd := exec.Command(bin)
+	b, err := cmd.CombinedOutput()
+	var ee *exec.ExitError
+	switch {
+	case err == nil:
+	case errors.As(err, &ee):
+		exit = ee.ExitCode()
+	default:
+		t.Fatalf("%s: %v", name, err)
+	}
+	return string(b), exit, true
+}
+
+func TestChecks(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go command not available")
+	}
+	files, _ := filepath.Glob(filepath.Join("../../..", ChecksDir, "*.go"))
+	if len(files) != len(checks) {
+		t.Fatalf("%d check files, %d checks in overrides.go", len(files), len(checks))
+	}
+	stubs := map[string]string{}
+	for file, name := range checks {
+		stubs[name] = file
+	}
+	for _, f := range files {
+		name := strings.TrimSuffix(filepath.Base(f), ".go")
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		check := string(b)
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if !strings.Contains(check, "\n// Needs: ") {
+				t.Error("no // Needs: line (the editor shows it when the program doesn't build)")
+			}
+			sol, err := os.ReadFile(filepath.Join(SolutionDir[len("analysis/internal/gencontent/"):], name+".go"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, exit, built := runWithCheck(t, name, string(sol), check)
+			if !built || exit != 0 || strings.Contains(out, "FAIL") || !strings.Contains(out, "ok ") {
+				t.Errorf("the Tour's solution fails the check (built %v, exit %d):\n%s", built, exit, out)
+			}
+			if name == "slices" || name == "images" {
+				if !strings.Contains(out, "IMAGE:") {
+					t.Errorf("the picture is not shown:\n%.300s", out)
+				}
+			}
+
+			stub, err := os.ReadFile(filepath.Join("../../..", CodeDir, stubs[name]))
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, exit, built = runWithCheck(t, name, string(stub), check)
+			if built && exit != 1 {
+				t.Errorf("the exercise as given passes the check (exit %d):\n%s", exit, out)
+			}
+
+			for i, w := range wrongSolutions[name] {
+				prog := strings.Replace(wrongPreludes[name], "%s", w, 1)
+				out, exit, built := runWithCheck(t, name, prog, check)
+				if !built {
+					t.Errorf("wrong solution %d doesn't build:\n%s", i, out)
+				} else if exit != 1 || !strings.Contains(out, "FAIL") {
+					t.Errorf("wrong solution %d passes (exit %d):\n%s", i, exit, out)
+				}
+			}
+		})
+	}
+}
