@@ -56,10 +56,14 @@ proxy at the same path.
 
 ## Roadmap
 
+See [docs/PLAN.md](docs/PLAN.md) for the full implementation plan. In short:
+
 1. **Editor MVP** (done): highlighting, vim, themes, shortcuts, syntax diagnostics, gofmt, run.
-2. **Type checking**: bundle stdlib (+ `golang.org/x/tour/{pic,wc,tree,reader}`) export data; type-error diagnostics.
-3. **Completion test harness**: delete code at random points in every lesson and score top-N completions, with gopls as the reference.
-4. **Completion**: scope-aware, expected-type ranking, mid-edit recovery (placeholder insertion, text repair, last-good type info).
-5. **Hover docs** (go/doc index keyed by objectpath), **auto-import**, **rename** with conflict checks, signature help.
-6. **Content pipeline**: convert the BSD-licensed Tour of Go lessons at build time, with attribution.
-7. **Offline**: service worker, Yaegi-in-WASM fallback runner, IndexedDB progress.
+2. **Type checking** with bundled stdlib + `x/tour` type data.
+3. **Completion test harness**, with gopls as the reference.
+4. **Completion**: scope-aware, expected-type ranking, mid-edit recovery.
+5. **Hover docs, auto-import, rename, signature help.**
+6. **Content pipeline** for the BSD-licensed Tour of Go lessons.
+7. **Offline and polish**: service worker, Yaegi fallback, IndexedDB progress.
+
+Contributors and coding agents: see [AGENTS.md](AGENTS.md).
