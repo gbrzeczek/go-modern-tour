@@ -24,7 +24,7 @@ visitor ─HTTPS─▶ Cloudflare ─tunnel─▶ cloudflared (existing containe
                                           one gVisor (runsc) container per program ◀──┘
                                           (no network, 100 MB, 1 CPU, 5 s, UID 1000)
 
-GitHub Actions (v* tag) ── CI ── build + push 4 images ── Tailscale + SSH ──▶ ./up.sh <version>
+GitHub Actions (v* tag) ── CI ── build + push 4 images ── Tailscale SSH ──▶ homelab-deploy
 ```
 
 | Image (ghcr.io/gbrzeczek/…) | Built from | What |
@@ -98,14 +98,14 @@ breaks some clients; 2.11 fixed it, so the image pins 2.11.9.
 
 ## One-time setup
 
-### 1. Server (`/srv/go-modern-tour`)
+### 1. Server (`/opt/apps/go-modern-tour`)
 
-The server already has what splittr needs (Docker with Compose v2, Tailscale,
-the `deploy` user in the `docker` group, the `web` network shared with
-cloudflared). In addition:
+The server already has what every app needs (Docker with Compose v2,
+Tailscale, the `deploy` user in the `docker` group, the `web` network shared
+with cloudflared); the deploy creates `/opt/apps/go-modern-tour` itself. In
+addition:
 
-1. **Directory:** `sudo install -d -o deploy -g deploy /srv/go-modern-tour`
-2. **gVisor.** Install `runsc` from gVisor's apt repository and register it
+1. **gVisor.** Install `runsc` from gVisor's apt repository and register it
    with Docker (current steps: https://gvisor.dev/docs/user_guide/install/):
 
    ```bash
@@ -115,14 +115,14 @@ cloudflared). In addition:
    sudo apt-get update && sudo apt-get install -y runsc
    sudo runsc install            # adds "runsc" to /etc/docker/daemon.json
    sudo systemctl reload docker  # reload, not restart: running containers stay up
-   # Check as `deploy`: that is the daemon the release workflow and up.sh use.
+   # Check as `deploy`: that is the daemon the deploy uses.
    sudo -u deploy docker info --format '{{json .Runtimes}}'   # must list "runsc"
    sudo -u deploy docker ps --format '{{.Names}}'             # splittr and cloudflared are here
    sudo -u deploy docker run --rm --runtime=runsc --network=none busybox uname -a   # a 4.x "gvisor" kernel
    ```
 
-   `runsc` then updates with the system's packages. `up.sh` refuses to
-   deploy if Docker doesn't list the runtime.
+   `runsc` then updates with the system's packages. `deploy/hooks/pre-up`
+   refuses to deploy if Docker doesn't list the runtime.
 
    **Which daemon:** everything here uses the system (rootful) daemon at
    `/var/run/docker.sock`: `runsc install` configures it, `deploy` reaches
@@ -148,22 +148,14 @@ cloudflared). In addition:
 
 ### 3. GitHub
 
-Same names as splittr; copy the values from its settings.
+No deploy secrets: the shared workflows in
+[gbrzeczek/homelab-actions](https://github.com/gbrzeczek/homelab-actions)
+join the tailnet through Tailscale workload identity federation and log in
+through Tailscale SSH.
 
-**Settings → Secrets and variables → Actions:**
-
-| Kind | Name | Value |
-|---|---|---|
-| Secret | `TS_OAUTH_CLIENT_ID` | Tailscale OAuth client ID (`tag:ci`) |
-| Secret | `TS_OAUTH_SECRET` | Tailscale OAuth secret |
-| Secret | `DEPLOY_SSH_KEY` | Deploy private SSH key |
-| Secret | `DEPLOY_KNOWN_HOSTS` | Output of `ssh-keyscan <tailnet-host>` |
-| Variable | `DEPLOY_HOST` | Server tailnet hostname (setting this enables the deploy job) |
-| Variable | `DEPLOY_USER` | `deploy` |
-| Variable | `DEPLOY_DIR` | Optional; defaults to `/srv/go-modern-tour` |
-
-**Settings → Environments → `production`:** create it with deployment tags
-restricted to `v*`. It needs no secrets of its own.
+**Settings → Environments → `production`:** deployment tags restricted to
+`v*`. Its variables become the app's `.env` on the server; set
+`SANDBOX_WORKERS` there to change the default of 2.
 
 **Packages:** the first release creates the four `ghcr.io/gbrzeczek/go-modern-tour*`
 packages, linked to this repository, so its `GITHUB_TOKEN` can push and pull
@@ -185,29 +177,36 @@ git tag v1.0.0 && git push origin v1.0.0
 2. **ci:** runs the whole CI workflow on that commit (`make test`, content
    check, completion oracle, `make build` with its size budgets,
    `make deploy-check`, and the image builds);
-3. **image:** builds and pushes the four images as `<version>` and
-   `sha-<commit>`;
-4. **deploy** (only when `DEPLOY_HOST` is set): copies
-   `deploy/docker-compose.yml` and `deploy/up.sh` to the server and runs
-   `./up.sh <version>`, which records `IMAGE_TAG` in `.env`, pulls,
-   restarts, and smoke-tests that the page is served and that a program
-   compiles and runs in gVisor. The job fails, and says why, otherwise.
+3. **image:** builds and pushes the four images tagged with the commit
+   (shared `build.yml`);
+4. **deploy:** the shared `deploy.yml` ships `deploy/` to
+   `/opt/apps/go-modern-tour/current/` (the release before stays in
+   `previous/`), then on the server:
+   - `deploy/hooks/pre-up` checks that Docker has gVisor and pulls the
+     gVisor image (which compose doesn't know);
+   - `docker compose up -d --wait`;
+   - `deploy/hooks/check` smoke-tests that the page is served and that a
+     program compiles and runs in gVisor.
 
-To redeploy an existing tag: Actions → Release → Run workflow → tag.
+   If either step after the pull fails, the deploy rolls back to `previous/`
+   and the job fails with the logs.
+
+To redeploy an existing release: Actions → Release → Run workflow, with the
+tag selected under "Use workflow from".
 
 ### Rollback
 
-On the server:
+Redeploy the older tag as above. By hand on the server, swapping to the
+release before:
 
 ```bash
-cd /srv/go-modern-tour
-./up.sh 1.0.0                 # needs `docker login ghcr.io` while the packages are private
-SKIP_PULL=1 ./up.sh 1.0.0     # or: use the images still on the host
+cd /opt/apps/go-modern-tour && mv current x && mv previous current && mv x previous
+docker compose -p go-modern-tour --project-directory current -f current/docker-compose.yml up -d --wait
 ```
 
 ### Checks after the first deploy
 
-1. `docker compose ps`: `web` is `(healthy)`, `play` and `sandbox` are up.
+1. `docker compose -p go-modern-tour ps`: `web` is `(healthy)`, `play` and `sandbox` are up.
 2. https://gotour.gbrzeczek.dev loads; DevTools shows `content-encoding: br`
    on the WASM.
 3. Run a lesson; run an exercise's Check (the stub must fail it).
@@ -226,7 +225,7 @@ SKIP_PULL=1 ./up.sh 1.0.0     # or: use the images still on the host
 - **golang/playground:** bump `PLAYGROUND_COMMIT` in
   `deploy/playground/Dockerfile` deliberately (read the diff); the build fails
   if `sandbox-hardening.patch` no longer applies.
-- **Concurrency:** `SANDBOX_WORKERS` in `/srv/go-modern-tour/.env` (default
-  2) sets how many programs run at once; each is capped at 1 CPU and 100 MB.
-- **Logs:** `docker compose logs -f play sandbox`. Running programs show up
+- **Concurrency:** `SANDBOX_WORKERS`, a variable in the `production`
+  environment (default 2), sets how many programs run at once; each is capped at 1 CPU and 100 MB.
+- **Logs:** `docker compose -p go-modern-tour logs -f play sandbox`. Running programs show up
   as `play_run_*` containers in `docker ps`.

@@ -1,0 +1,28 @@
+# homelab-actions hook: runs on the server after `docker compose up --wait`.
+# A failure rolls back to the previous release.
+set -euo pipefail
+
+# The app is served, and a program compiles and runs in gVisor.
+docker compose exec -T web wget -q -O /dev/null http://127.0.0.1:8080/
+ok=
+for _ in $(seq 1 30); do
+  out=$(docker compose exec -T web wget -q -O - \
+    --post-data='version=2&body=package+main%0Aimport+%22fmt%22%0Afunc+main()+%7Bfmt.Println(%22smoke-ok%22)%7D' \
+    http://127.0.0.1:8080/api/compile 2>/dev/null || true)
+  if [[ $out == *smoke-ok* ]]; then ok=1; break; fi
+  sleep 2
+done
+if [ -z "$ok" ]; then
+  echo "error: /api/compile smoke test failed: ${out:-no response}" >&2
+  docker compose logs --tail 50 play sandbox >&2
+  exit 1
+fi
+
+# Keep only the gVisor images of this release and the one before it (the
+# rollback target); compose doesn't know them, so nothing else removes them.
+repo=ghcr.io/gbrzeczek/go-modern-tour-gvisor
+prev=$(sed -n "s/^IMAGE_TAG='\(.*\)'$/\1/p" ../previous/.env 2>/dev/null || true)
+docker image ls "$repo" --format '{{.Tag}}' |
+  grep -vx -e "$IMAGE_TAG" -e "${prev:-none}" -e latest |
+  while read -r tag; do docker image rm "$repo:$tag" >/dev/null 2>&1 || true; done
+echo "smoke test passed"

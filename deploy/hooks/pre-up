@@ -1,0 +1,14 @@
+# homelab-actions hook: runs on the server after the compose images are
+# pulled, before anything running changes. A failure stops the deploy.
+set -euo pipefail
+
+# gVisor must be registered with this Docker daemon (one-time setup,
+# docs/DEPLOY.md).
+if ! docker info --format '{{json .Runtimes}}' | grep -q '"runsc"'; then
+  echo "error: Docker has no runsc runtime; install gVisor first (docs/DEPLOY.md)" >&2
+  exit 1
+fi
+
+# The sandbox starts this image through the host's Docker, so compose does
+# not know about it; the sandbox only checks that it is present.
+docker pull --quiet "ghcr.io/gbrzeczek/go-modern-tour-gvisor:$IMAGE_TAG" >/dev/null

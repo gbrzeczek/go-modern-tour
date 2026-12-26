@@ -27,7 +27,7 @@ starting a feature, and update it when a phase lands or a decision changes.
 - `deploy/`: production (runbook in `docs/DEPLOY.md`). `web/` builds the
   Caddy image with the static app, `playground/` the self-hosted
   golang/playground images (frontend, sandbox, gVisor runner);
-  `docker-compose.yml` + `up.sh` run on the server.
+  `docker-compose.yml` + `hooks/` run on the server (homelab-actions).
   `.github/workflows/release.yml` deploys on a `vX.Y.Z` tag.
 - `docs/`: plan and design notes.
 
