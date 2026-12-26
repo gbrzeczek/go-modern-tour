@@ -1,8 +1,11 @@
 # Production deployment for go-modern-tour on the self-hosted server.
 # Runbook: docs/DEPLOY.md.
 #
-# The release workflow (.github/workflows/release.yml) copies this file and
-# deploy/up.sh to /srv/go-modern-tour and runs `./up.sh <version>`.
+# The release workflow (.github/workflows/release.yml) ships deploy/ to
+# /opt/apps/go-modern-tour/current/ with the shared homelab-actions
+# workflow, which writes IMAGE_TAG (the commit) and the `production`
+# environment's variables (e.g. SANDBOX_WORKERS) into .env, then runs
+# deploy/hooks/pre-up, `docker compose up --wait` and deploy/hooks/check.
 #
 #   cloudflared ──web──▶ web (Caddy, static app) ──play──▶ play (go build)
 #                                                            │ sandbox
@@ -27,7 +30,7 @@ x-hardened: &hardened
 services:
   web:
     <<: *hardened
-    image: ghcr.io/gbrzeczek/go-modern-tour:${IMAGE_TAG:?set by up.sh}
+    image: ghcr.io/gbrzeczek/go-modern-tour:${IMAGE_TAG:?set by the deploy}
     read_only: true
     tmpfs: [/data, /config, /tmp]
     expose: ["8080"]
@@ -44,7 +47,7 @@ services:
   # hard-links the warmed std cache into /tmp, which needs one filesystem.
   play:
     <<: *hardened
-    image: ghcr.io/gbrzeczek/go-modern-tour-play:${IMAGE_TAG:?set by up.sh}
+    image: ghcr.io/gbrzeczek/go-modern-tour-play:${IMAGE_TAG:?set by the deploy}
     environment:
       SANDBOX_BACKEND_URL: "http://sandbox:8080/run"
     expose: ["8080"]
@@ -63,10 +66,10 @@ services:
   # it is reachable only from `play` and runs nothing it receives itself.
   sandbox:
     <<: *hardened
-    image: ghcr.io/gbrzeczek/go-modern-tour-sandbox:${IMAGE_TAG:?set by up.sh}
+    image: ghcr.io/gbrzeczek/go-modern-tour-sandbox:${IMAGE_TAG:?set by the deploy}
     command:
       - "--workers=${SANDBOX_WORKERS:-2}"
-      - "--untrusted-container=ghcr.io/gbrzeczek/go-modern-tour-gvisor:${IMAGE_TAG:?set by up.sh}"
+      - "--untrusted-container=ghcr.io/gbrzeczek/go-modern-tour-gvisor:${IMAGE_TAG:?set by the deploy}"
     read_only: true
     tmpfs: [/tmp]
     volumes:
