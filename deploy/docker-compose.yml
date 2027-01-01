@@ -33,6 +33,12 @@ services:
     image: ghcr.io/gbrzeczek/go-modern-tour:${IMAGE_TAG:?set by the deploy}
     read_only: true
     tmpfs: [/data, /config, /tmp]
+    environment:
+      # Traces for monitor.gbrzeczek.dev (gbrzeczek/homelab, telemetry/).
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+      OTEL_SERVICE_NAME: go-modern-tour
+      OTEL_RESOURCE_ATTRIBUTES: "service.version=${IMAGE_TAG}"
     expose: ["8080"]
     networks:
       web:

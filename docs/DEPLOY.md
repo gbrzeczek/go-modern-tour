@@ -227,5 +227,7 @@ docker compose -p go-modern-tour --project-directory current -f current/docker-c
   if `sandbox-hardening.patch` no longer applies.
 - **Concurrency:** `SANDBOX_WORKERS`, a variable in the `production`
   environment (default 2), sets how many programs run at once; each is capped at 1 CPU and 100 MB.
+- **Traffic:** `web` sends a trace per request (not for `/assets/`) to `otel-collector`, seen at
+  `monitor.gbrzeczek.dev`. It holds the path, the visitor's address and the browser, never a program.
 - **Logs:** `docker compose -p go-modern-tour logs -f play sandbox`. Running programs show up
   as `play_run_*` containers in `docker ps`.
