@@ -23,6 +23,7 @@ fi
 repo=ghcr.io/gbrzeczek/go-modern-tour-gvisor
 prev=$(sed -n "s/^IMAGE_TAG='\(.*\)'$/\1/p" ../previous/.env 2>/dev/null || true)
 docker image ls "$repo" --format '{{.Tag}}' |
-  grep -vx -e "$IMAGE_TAG" -e "${prev:-none}" -e latest |
+  # grep fails when nothing is left to remove, which is fine.
+  { grep -vx -e "$IMAGE_TAG" -e "${prev:-none}" -e latest || true; } |
   while read -r tag; do docker image rm "$repo:$tag" >/dev/null 2>&1 || true; done
 echo "smoke test passed"
